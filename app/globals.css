@@ -1407,3 +1407,250 @@ button:focus-visible {
 @keyframes combo-pop { from { transform: scale(.4) rotate(-10deg); } to { transform: scale(1) rotate(0); } }
 
 .settings-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+
+/* ===== التحديث الضخم — الجزء 2: منحدرات ووقود وتعزيز وزعماء ===== */
+.controls { grid-template-columns: 1fr auto 1fr; }
+.control-boost {
+  position: relative;
+  min-width: 84px;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #6b5b8f, #46386b);
+  box-shadow: 0 6px 0 #2e2450, 0 10px 18px #163e2b55;
+}
+.control-boost::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--fill, 0%);
+  background: linear-gradient(180deg, #ffb347aa, #ff6a2bcc);
+  transition: height .1s linear;
+}
+.control-boost span, .control-boost strong { position: relative; }
+.control-boost span { font-size: 1.9rem; }
+.control-boost strong { font-size: .95rem; }
+.control-boost:disabled { filter: none; opacity: .92; }
+.control-boost.is-ready { background: linear-gradient(180deg, #ffb347, #ff5f2b); box-shadow: 0 6px 0 #b03a17, 0 0 22px #ffb347; animation: boost-ready .7s ease-in-out infinite alternate; }
+.control-boost.is-boosting { background: linear-gradient(180deg, #ff5f2b, #d1301a); }
+@keyframes boost-ready { to { transform: scale(1.06); } }
+
+/* المنحدر */
+.ramp {
+  position: absolute;
+  inset: 8% 4% 6%;
+  display: grid;
+  place-items: center;
+  clip-path: polygon(14% 0, 86% 0, 100% 100%, 0 100%);
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(-45deg, #ffcf3f 0 10px, #222 10px 20px);
+  box-shadow: inset 0 -12px 0 #0004;
+}
+.ramp i { position: absolute; inset: 0 0 60%; background: linear-gradient(180deg, #fff8, transparent); }
+.ramp b { position: relative; padding: 2px 8px; border-radius: 8px; color: #fff; background: #e2462f; font-size: 1rem; text-shadow: 0 1px 0 #0006; }
+
+/* علبة الوقود */
+.fuel-can {
+  position: absolute;
+  inset: 22% 20% 18%;
+  display: grid;
+  place-items: center;
+  border: 3px solid #fff;
+  border-radius: 10px 18px 10px 10px;
+  background: linear-gradient(180deg, #ff5a4a, #c4201a);
+  box-shadow: 0 0 18px #ff5a4aaa, 0 5px 0 #7d1410;
+  animation: fuel-bob .6s ease-in-out infinite alternate;
+}
+.fuel-can i { position: absolute; top: -10px; left: 50%; width: 46%; height: 10px; margin-left: -23%; border: 3px solid #fff; border-bottom: 0; border-radius: 8px 8px 0 0; }
+.fuel-can b { font-size: 1.3rem; filter: drop-shadow(0 1px 0 #0006); }
+@keyframes fuel-bob { to { transform: translateY(-5px) scale(1.04); } }
+
+/* حاجز الشرطة */
+.barrier {
+  position: absolute;
+  inset: 38% -4% 34%;
+  border: 2px solid #fff;
+  border-radius: 6px;
+  background: repeating-linear-gradient(-45deg, #e53935 0 12px, #fff 12px 24px);
+  box-shadow: 0 6px 0 #0005;
+}
+.barrier i { position: absolute; top: -11px; width: 12px; height: 12px; border-radius: 50%; background: #ffb300; box-shadow: 0 0 12px #ffb300; animation: blink .5s steps(2) infinite; }
+.barrier i:first-child { left: 10%; }
+.barrier i:last-child { right: 10%; animation-delay: .25s; }
+@keyframes blink { 50% { opacity: .2; } }
+
+/* صندوق الشاحنة */
+.crate {
+  position: absolute;
+  inset: 18% 8% 20%;
+  border: 4px solid #6d4421;
+  border-radius: 6px;
+  background:
+    linear-gradient(45deg, transparent 46%, #6d4421 46% 54%, transparent 54%),
+    linear-gradient(-45deg, transparent 46%, #6d4421 46% 54%, transparent 54%),
+    repeating-linear-gradient(0deg, #c88a4a 0 12px, #b47638 12px 14px);
+  box-shadow: 0 8px 0 #0005;
+  animation: crate-drop .35s cubic-bezier(.3, 1.6, .5, 1) both;
+}
+@keyframes crate-drop { from { transform: scale(1.6) translateY(-30px); opacity: .3; } }
+
+.fx-target {
+  width: 64px;
+  height: 64px;
+  margin: -32px;
+  border: 4px dashed var(--fx-color);
+  border-radius: 50%;
+  background: radial-gradient(circle, #ff5a3c55 0 30%, transparent 32%);
+  animation: target .6s ease-in both;
+}
+@keyframes target { from { transform: scale(1.6) rotate(0); opacity: .2; } 60% { opacity: 1; } to { transform: scale(.8) rotate(120deg); opacity: .9; } }
+
+/* الطيران واللفّات */
+.air-shadow {
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  bottom: -2%;
+  height: 16%;
+  border-radius: 50%;
+  background: #0007;
+  filter: blur(4px);
+  opacity: 0;
+  transition: opacity .2s, transform .5s;
+}
+.is-airborne .air-shadow { opacity: 1; transform: translateY(18px) scale(.7); }
+.air-lift { transition: transform .45s cubic-bezier(.2, .8, .3, 1); }
+.air-lift.is-up { transform: translateY(-22px) scale(1.32); filter: drop-shadow(0 18px 10px #0006); }
+.stunt-roll { animation: stunt-roll .42s cubic-bezier(.3, .1, .3, 1); }
+@keyframes stunt-roll { from { transform: rotate(0) scaleX(1); } 50% { transform: rotate(200deg) scaleX(.55); } to { transform: rotate(360deg) scaleX(1); } }
+.has-boost .nitro-flame { transform: scaleY(1.6); filter: hue-rotate(-20deg) saturate(1.6); }
+
+/* العدادات */
+.meters {
+  position: absolute;
+  z-index: 15;
+  bottom: 10px;
+  left: 8px;
+  display: grid;
+  gap: 5px;
+  direction: ltr;
+}
+.meter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 104px;
+  height: 20px;
+  padding-left: 24px;
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 11px;
+  background: #10304acc;
+}
+.meter b { position: absolute; left: 3px; font-size: .78rem; }
+.meter i { height: 100%; border-radius: 0 6px 6px 0; transition: width .12s linear; }
+.meter-fuel i { background: linear-gradient(90deg, #ff5a4a, #ffcf3f 70%, #7dff9a); }
+.meter-fuel.is-low { border-color: #ff5a4a; animation: low-fuel .5s ease-in-out infinite alternate; }
+@keyframes low-fuel { to { box-shadow: 0 0 14px #ff5a4a; } }
+.meter-boost i { background: linear-gradient(90deg, #7a5cff, #ffb347); }
+.meter-boost.is-full { box-shadow: 0 0 14px #ffb347; }
+.meter-boost.is-on i { background: linear-gradient(90deg, #ff5f2b, #ffe176); }
+
+/* شريط الزعيم */
+.boss-bar {
+  position: absolute;
+  z-index: 17;
+  top: 40px;
+  left: 50%;
+  width: min(58%, 260px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 8px;
+  overflow: hidden;
+  border: 3px solid #fff;
+  border-radius: 14px;
+  color: #fff;
+  font-size: .8rem;
+  transform: translateX(-50%);
+  animation: boss-in .3s ease both;
+}
+.bar-police { background: linear-gradient(90deg, #1d3f8f, #b3261e); }
+.bar-truck { background: linear-gradient(90deg, #6d4421, #c4741f); }
+.boss-bar.bar-police { animation: boss-in .3s ease both, police-flash .6s steps(2) infinite; }
+.boss-bar.phase-warn { animation: boss-in .3s ease both, blink .4s steps(2) infinite; }
+@keyframes boss-in { from { opacity: 0; transform: translateX(-50%) scale(.5); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+.boss-bar i { position: absolute; right: 0; bottom: 0; height: 4px; background: #ffe176; transition: width .2s linear; }
+@keyframes police-flash { 50% { background: linear-gradient(90deg, #b3261e, #1d3f8f); } }
+
+/* سيارة الشرطة خلفك */
+div.boss-police {
+  position: absolute;
+  z-index: 8;
+  top: 0;
+  left: 0;
+  width: clamp(46px, 15vw, 66px);
+  height: clamp(71px, 22vw, 98px);
+  background: none;
+  will-change: transform;
+}
+.police-lights { position: absolute; top: 34%; left: 22%; right: 22%; display: flex; justify-content: space-between; }
+.police-lights i { width: 14px; height: 9px; border-radius: 4px; background: #ff2a2a; box-shadow: 0 0 16px 6px #ff2a2a; animation: blink .35s steps(2) infinite; }
+.police-lights i:last-child { background: #2a7bff; box-shadow: 0 0 16px 6px #2a7bff; animation-delay: .175s; }
+.police-danger {
+  position: absolute;
+  z-index: 13;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 100%, #ff2a2a66, transparent 55%);
+  animation: blink .3s steps(2) infinite;
+}
+
+/* الشاحنة العملاقة */
+div.boss-truck {
+  position: absolute;
+  z-index: 8;
+  top: 0;
+  left: 0;
+  width: 62%;
+  height: 21%;
+  background: none;
+  will-change: transform;
+}
+.boss-truck-body {
+  position: absolute;
+  inset: 0 4% 26%;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  border: 4px solid #fff;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #a8471e, #6d2c12);
+  box-shadow: 0 10px 0 #0005;
+}
+.boss-truck-body i { width: 20%; height: 64%; border-radius: 4px; background: repeating-linear-gradient(0deg, #c88a4a 0 8px, #9b6331 8px 10px); }
+.boss-truck-cab { position: absolute; left: 22%; right: 22%; bottom: 0; height: 30%; border: 3px solid #fff; border-radius: 0 0 14px 14px; background: linear-gradient(180deg, #ffcf3f, #e09b10); }
+div.boss-truck.is-shifting .boss-truck-body { animation: blink .2s steps(2) infinite; }
+
+/* خطوط السرعة عند التعزيز */
+.boost-lines { position: absolute; z-index: 5; inset: 0; pointer-events: none; overflow: hidden; }
+.boost-lines i { position: absolute; top: -30%; width: 3px; height: 30%; border-radius: 3px; background: linear-gradient(180deg, transparent, #fff9); animation: speed-line .35s linear infinite; }
+.boost-lines i:nth-child(1) { left: 8%; }
+.boost-lines i:nth-child(2) { left: 22%; animation-delay: -.12s; }
+.boost-lines i:nth-child(3) { left: 41%; animation-delay: -.25s; }
+.boost-lines i:nth-child(4) { left: 59%; animation-delay: -.06s; }
+.boost-lines i:nth-child(5) { left: 78%; animation-delay: -.2s; }
+.boost-lines i:nth-child(6) { left: 92%; animation-delay: -.3s; }
+@keyframes speed-line { to { transform: translateY(460%); } }
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .controls { grid-template-columns: 1fr; }
+  .control-boost { min-height: 70px; }
+}
+.air-lift, .stunt-roll { width: 100%; height: 100%; }
+
+/* أثناء الشاحنة ينزل شريط الزعيم للأسفل حتى لا يغطي الشاحنة */
+.boss-bar.bar-truck { top: auto; bottom: 6px; left: auto; right: 10px; width: min(54%, 220px); transform: none; animation: none; }
+.boss-bar.bar-truck.phase-warn { animation: blink .4s steps(2) infinite; }
