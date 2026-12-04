@@ -5,6 +5,10 @@ export const HAPTIC = {
   hazard: 40,
   crash: [80, 40, 120],
   power: [20, 30, 20],
+  jump: 18,
+  land: 30,
+  boost: [30, 20, 60],
+  boss: [60, 60, 60, 60, 120],
 } as const;
 
 export function vibrate(pattern: number | readonly number[], enabled = true) {

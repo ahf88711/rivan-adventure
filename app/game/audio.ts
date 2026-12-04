@@ -259,6 +259,84 @@ export class GameAudio {
     this.tone(440, t, 0.34, 0.03, "sine", 150);
   }
 
+  /** انطلاق من المنحدر: صفير صاعد. */
+  jump() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(260, t, 0.32, 0.05, "triangle", 760);
+    this.noiseBurst(t, 0.3, 0.035, "bandpass", 600, 2400);
+  }
+
+  land(perfect: boolean) {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(120, t, 0.14, 0.08, "triangle", 60);
+    this.noiseBurst(t, 0.12, 0.05, "lowpass", 700, 160);
+    if (perfect) [784, 1046.5, 1318.5].forEach((f, i) => this.tone(f, t + 0.05 + i * 0.06, 0.16, 0.04, "sine"));
+  }
+
+  stunt() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseBurst(t, 0.22, 0.04, "bandpass", 2400, 700);
+    this.tone(900, t, 0.18, 0.03, "sine", 1500);
+  }
+
+  fuel() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    [330, 440, 554, 660].forEach((f, i) => this.tone(f, t + i * 0.045, 0.1, 0.04, "square"));
+  }
+
+  lowFuel() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(980, t, 0.08, 0.03, "square");
+    this.tone(980, t + 0.14, 0.08, 0.03, "square");
+  }
+
+  boost() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(140, t, 0.7, 0.06, "sawtooth", 680);
+    this.noiseBurst(t, 0.7, 0.05, "bandpass", 500, 3000);
+  }
+
+  boostReady() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(1046.5, t, 0.1, 0.04, "triangle");
+    this.tone(1568, t + 0.08, 0.16, 0.04, "triangle");
+  }
+
+  /** صفارة شرطة قصيرة (تُكرر من الحلقة). */
+  siren() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(700, t, 0.45, 0.025, "square", 1050);
+    this.tone(1050, t + 0.45, 0.45, 0.025, "square", 700);
+  }
+
+  horn() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(155, t, 0.55, 0.06, "sawtooth");
+    this.tone(196, t, 0.55, 0.05, "sawtooth");
+  }
+
+  crate() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(200, t, 0.12, 0.06, "triangle", 90);
+    this.noiseBurst(t, 0.14, 0.06, "lowpass", 900, 200);
+  }
+
+  bossWin() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone(f, t + i * 0.08, 0.3, 0.05, "triangle"));
+  }
+
   click() {
     if (!this.ready || !this.ctx) return;
     this.tone(660, this.ctx.currentTime, 0.06, 0.04, "sine");

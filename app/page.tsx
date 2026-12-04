@@ -18,13 +18,27 @@ import {
   type Skin,
   type Speed,
 } from "./game/data";
-import { comboMultiplier, createRun, forceWeather, requestMove, setCombo, spawnHazard, step } from "./game/engine";
+import {
+  BOSS_DURATION,
+  comboMultiplier,
+  createRun,
+  forceWeather,
+  requestBoost,
+  requestMove,
+  setCombo,
+  spawnEntity,
+  spawnHazard,
+  startBoss,
+  step,
+  type BossKind,
+  type RunState,
+} from "./game/engine";
 import { HAPTIC, vibrate } from "./game/haptics";
 import { loadSave, writeSave, type SaveData } from "./game/storage";
 
 type Screen = "home" | "speed" | "garage" | "missions" | "playing" | "gameover";
 
-type Fx = { id: number; x: number; y: number; type: "spark" | "burst" | "text" | "ring"; text?: string; color?: string };
+type Fx = { id: number; x: number; y: number; type: "spark" | "burst" | "text" | "ring" | "target"; text?: string; color?: string };
 
 type RunResult = {
   score: number;
@@ -32,6 +46,9 @@ type RunResult = {
   distance: number;
   world: number;
   bestCombo: number;
+  stunts: number;
+  bosses: number;
+  reason: string;
   newBest: boolean;
   completed: string[];
 };
@@ -39,6 +56,21 @@ type RunResult = {
 type ComboHud = { mult: number; time: number; pop: number; count?: number };
 
 type PowerHud = { kind: PowerKind; ratio: number; left: number };
+
+type MeterHud = { fuel: number; boost: number; boosting: number };
+
+type BossHud = { kind: BossKind; phase: "warn" | "on"; left: number; danger: boolean } | null;
+
+const BOSS_INFO: Record<BossKind, { icon: string; name: string; tip: string }> = {
+  police: { icon: "🚓", name: "مطاردة الشرطة", tip: "لا تبقَ في مسار واحد!" },
+  truck: { icon: "🚛", name: "الشاحنة العملاقة", tip: "انتبه للصناديق المتساقطة!" },
+};
+
+function endReasonText(run: RunState) {
+  if (run.endReason === "fuel") return "⛽ نفد الوقود!";
+  if (run.endReason === "boss") return run.boss?.kind === "truck" ? "📦 أصابك صندوق الشاحنة!" : "🚓 أمسكتك الشرطة!";
+  return "اصطدمت السيارة!";
+}
 
 function Vehicle({
   color,
@@ -300,6 +332,12 @@ const GameRoad = memo(function GameRoad({
   nitro,
   spinning,
   wobbling,
+  airborne,
+  stuntKey,
+  boosting,
+  boss,
+  policeRef,
+  truckRef,
   skin,
   fx,
   onFxDone,
@@ -312,6 +350,12 @@ const GameRoad = memo(function GameRoad({
   nitro: boolean;
   spinning: boolean;
   wobbling: boolean;
+  airborne: boolean;
+  stuntKey: number;
+  boosting: boolean;
+  boss: BossKind | null;
+  policeRef: React.RefObject<HTMLDivElement | null>;
+  truckRef: React.RefObject<HTMLDivElement | null>;
   skin: Skin;
   fx: Fx[];
   onFxDone: (id: number) => void;
@@ -344,13 +388,17 @@ const GameRoad = memo(function GameRoad({
               </span>
             )}
             {entity.kind === "hazard" && entity.hazard && <span className={`hazard hazard-${entity.hazard}`} />}
+            {entity.kind === "ramp" && <span className="ramp" aria-hidden="true"><i /><b>▲</b></span>}
+            {entity.kind === "fuel" && <span className="fuel-can" aria-hidden="true"><i /><b>⛽</b></span>}
+            {entity.kind === "barrier" && <span className="barrier" aria-hidden="true"><i /><i /></span>}
+            {entity.kind === "crate" && <span className="crate" aria-hidden="true" />}
             {(entity.kind === "car" || entity.kind === "van" || entity.kind === "truck") && (
               <Vehicle color={entity.color} kind={entity.kind} signal={entity.signalDir} />
             )}
           </div>
         ))}
         <div
-          className={`road-vehicle player-vehicle ${shielded ? "has-shield" : ""} ${nitro ? "has-nitro" : ""}`}
+          className={`road-vehicle player-vehicle ${shielded ? "has-shield" : ""} ${nitro || boosting ? "has-nitro" : ""} ${boosting ? "has-boost" : ""} ${airborne ? "is-airborne" : ""}`}
           data-lane={lane}
           data-testid="player-car"
           style={{ left: `${(lane + 0.5) * 33.333}%` }}
@@ -358,11 +406,28 @@ const GameRoad = memo(function GameRoad({
           <span className="nitro-flame" aria-hidden="true" />
           <span className="dust dust-a" aria-hidden="true" />
           <span className="dust dust-b" aria-hidden="true" />
+          <span className="air-shadow" aria-hidden="true" />
           <div className={`player-anim ${spinning ? "is-spinning" : ""} ${wobbling ? "is-wobbling" : ""}`}>
-            <Vehicle color={skin.color} pattern={skin.pattern} player />
+            <div className={`air-lift ${airborne ? "is-up" : ""}`}>
+              <div className={stuntKey > 0 ? "stunt-roll" : ""} key={stuntKey}>
+                <Vehicle color={skin.color} pattern={skin.pattern} player />
+              </div>
+            </div>
           </div>
           <span className="shield-bubble" aria-hidden="true" />
         </div>
+        {boss === "police" && (
+          <div className="boss-police" ref={policeRef} aria-hidden="true">
+            <Vehicle color="#1d3f8f" kind="car" />
+            <span className="police-lights"><i /><i /></span>
+          </div>
+        )}
+        {boss === "truck" && (
+          <div className="boss-truck" ref={truckRef} aria-hidden="true">
+            <span className="boss-truck-body"><i /><i /><i /></span>
+            <span className="boss-truck-cab" />
+          </div>
+        )}
         {fx.map((item) => (
           <span
             key={item.id}
@@ -380,7 +445,20 @@ const GameRoad = memo(function GameRoad({
   );
 });
 
-function Controls({ onMove, disabled }: { onMove: (direction: -1 | 1) => void; disabled: boolean }) {
+function Controls({
+  onMove,
+  onBoost,
+  boost,
+  boosting,
+  disabled,
+}: {
+  onMove: (direction: -1 | 1) => void;
+  onBoost: () => void;
+  boost: number;
+  boosting: boolean;
+  disabled: boolean;
+}) {
+  const ready = boost >= 100 && !boosting;
   const handleKey = (direction: -1 | 1) => (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -399,6 +477,18 @@ function Controls({ onMove, disabled }: { onMove: (direction: -1 | 1) => void; d
         onKeyDown={handleKey(-1)}
       >
         <span aria-hidden="true">‹</span><strong>يسار</strong>
+      </button>
+      <button
+        type="button"
+        className={`control-button control-boost ${ready ? "is-ready" : ""} ${boosting ? "is-boosting" : ""}`}
+        aria-label="تعزيز السرعة"
+        disabled={disabled || !ready}
+        onPointerDown={(event) => { event.preventDefault(); onBoost(); }}
+        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onBoost(); } }}
+        data-testid="boost-button"
+        style={{ "--fill": `${Math.min(100, boost)}%` } as CSSProperties}
+      >
+        <span aria-hidden="true">🚀</span><strong>{boosting ? "انطلق!" : ready ? "تعزيز" : `${Math.floor(boost)}%`}</strong>
       </button>
       <button
         type="button"
@@ -437,6 +527,10 @@ export default function Home() {
   const [wobbling, setWobbling] = useState(false);
   const [splashing, setSplashing] = useState(false);
   const [slowmo, setSlowmo] = useState(false);
+  const [airborne, setAirborne] = useState(false);
+  const [stuntKey, setStuntKey] = useState(0);
+  const [meters, setMeters] = useState<MeterHud>({ fuel: 100, boost: 0, boosting: 0 });
+  const [bossHud, setBossHud] = useState<BossHud>(null);
 
   const [audio] = useState(() => new GameAudio());
 
@@ -446,6 +540,8 @@ export default function Home() {
   const entitiesRef = useRef<Entity[]>([]);
   const runRef = useRef(createRun({ speed: "medium" }));
   const visRef = useRef<HTMLDivElement>(null);
+  const policeRef = useRef<HTMLDivElement>(null);
+  const truckRef = useRef<HTMLDivElement>(null);
   const roadWidthRef = useRef(0);
   const crashedRef = useRef(false);
   const pausedRef = useRef(false);
@@ -531,6 +627,15 @@ export default function Home() {
         entitiesRef.current = runRef.current.entities;
         setEntities([...runRef.current.entities]);
       },
+      state: () => runRef.current,
+      fuel: (amount: number) => { runRef.current.fuel = amount; },
+      boost: (amount = 100) => { runRef.current.boost = amount; },
+      spawn: (kind: "ramp" | "fuel" | "barrier" | "crate", entityLane: Lane, y = 20) => {
+        spawnEntity(runRef.current, kind, entityLane, y);
+        entitiesRef.current = runRef.current.entities;
+        setEntities([...runRef.current.entities]);
+      },
+      boss: (kind: BossKind) => { startBoss(runRef.current, kind); },
       setCombo: (n: number) => {
         setCombo(runRef.current, n);
         setComboHud({ mult: comboMultiplier(n), time: runRef.current.comboTime, pop: Date.now() });
@@ -599,6 +704,9 @@ export default function Home() {
     bump("runs", 1);
     bump("nearMiss", run.nearMisses);
     bump("world", run.world, true);
+    bump("stunts", run.stunts);
+    bump("bosses", run.bossesSurvived);
+    bump("fuel", run.fuelPickups);
     const completed = prev.daily.missions
       .filter((index) => {
         const m = MISSION_POOL[index];
@@ -621,6 +729,9 @@ export default function Home() {
       distance: Math.floor(run.distance),
       world: run.world,
       bestCombo: run.bestCombo,
+      stunts: run.stunts,
+      bosses: run.bossesSurvived,
+      reason: endReasonText(run),
       newBest,
       completed,
     });
@@ -652,6 +763,10 @@ export default function Home() {
     setWobbling(false);
     setSplashing(false);
     setSlowmo(false);
+    setAirborne(false);
+    setStuntKey(0);
+    setMeters({ fuel: 100, boost: 0, boosting: 0 });
+    setBossHud(null);
     setFx([]);
     setBanner({ key: Date.now(), text: `${WORLDS[0].icon} ${WORLDS[0].name}` });
     setCrashed(false);
@@ -674,11 +789,19 @@ export default function Home() {
       setWobbling(true);
       return;
     }
-    if (outcome !== "moved") return;
+    if (outcome === "stunt") {
+      setStuntKey((k) => k + 1);
+      audio.stunt();
+    } else if (outcome !== "moved") return;
     laneRef.current = run.lane;
     setLane(run.lane);
-    audio.swoosh();
+    if (outcome === "moved") audio.swoosh();
   }, [audio, screen]);
+
+  const boost = useCallback(() => {
+    if (screen !== "playing" || crashedRef.current || pausedRef.current) return;
+    requestBoost(runRef.current);
+  }, [screen]);
 
   useEffect(() => {
     if (screen !== "playing") return;
@@ -686,6 +809,9 @@ export default function Home() {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         move(event.key === "ArrowLeft" ? -1 : 1);
+      } else if (event.key === "ArrowUp" || event.key === " ") {
+        event.preventDefault();
+        boost();
       } else if (event.key === "Escape" || event.key === "p" || event.key === "P") {
         event.preventDefault();
         if (pausedRef.current) resume(); else pause();
@@ -693,7 +819,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", onKeyDown, { passive: false });
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [move, pause, resume, screen]);
+  }, [boost, move, pause, resume, screen]);
 
   // حلقة اللعب: المحاكاة في app/game/engine.ts، والصفحة ترسم وتتفاعل مع الأحداث فقط.
   // تتوقف تمامًا عند الإيقاف المؤقت، وتبدأ بتوقيت جديد عند المتابعة (بدون قفزة).
@@ -702,6 +828,7 @@ export default function Home() {
     if (!running) return;
     let lastTime = performance.now();
     let hudTimer = 0;
+    let sirenTimer = 0;
     let lastPlayerLane = runRef.current.lane;
 
     const measure = () => {
@@ -800,6 +927,68 @@ export default function Home() {
           case "move":
             audio.swoosh();
             break;
+          case "jump":
+            audio.jump();
+            if (haptics) vibrate(HAPTIC.jump);
+            setAirborne(true);
+            addFx([{ x: playerX, y: 62, type: "text", text: "🛫 طيران! اضغط للّفّ", color: "#ffe176" }]);
+            break;
+          case "stunt":
+            addFx([{ x: playerX, y: 56, type: "text", text: `🌀 لفّة ×${event.count} +${event.points}`, color: "#8ff0ff" }]);
+            break;
+          case "land":
+            audio.land(event.perfect);
+            if (haptics) vibrate(HAPTIC.land);
+            setAirborne(false);
+            setShake((s) => s + 1);
+            addFx(event.perfect
+              ? [{ x: playerX, y: 80, type: "ring", color: "#7dff9a" }, { x: playerX, y: 62, type: "text", text: `✨ هبوط مثالي +${event.points}`, color: "#7dff9a" }]
+              : [{ x: playerX, y: 82, type: "burst", color: "#c9b48a" }]);
+            break;
+          case "fuelPickup":
+            audio.fuel();
+            addFx([{ x: playerX, y: 76, type: "ring", color: "#ff6b5a" }, { x: playerX, y: 62, type: "text", text: "⛽ +35", color: "#ffd0c9" }]);
+            break;
+          case "lowFuel":
+            audio.lowFuel();
+            break;
+          case "outOfFuel":
+            setBanner({ key: Date.now(), text: "⛽ نفد الوقود! التقط علبة بسرعة" });
+            break;
+          case "boostReady":
+            audio.boostReady();
+            addFx([{ x: 50, y: 46, type: "text", text: "🚀 التعزيز جاهز!", color: "#ffb347" }]);
+            break;
+          case "boostStart":
+            audio.boost();
+            if (haptics) vibrate(HAPTIC.boost);
+            setShake((s) => s + 1);
+            addFx([{ x: playerX, y: 78, type: "ring", color: "#ff8b42" }, { x: playerX, y: 60, type: "text", text: "🚀 تعزيز!" }]);
+            break;
+          case "bossWarn":
+            audio.warning();
+            if (event.kind === "truck") audio.horn(); else audio.siren();
+            if (haptics) vibrate(HAPTIC.boss);
+            setBanner({ key: Date.now(), text: `${BOSS_INFO[event.kind].icon} ${BOSS_INFO[event.kind].name}! ${BOSS_INFO[event.kind].tip}` });
+            break;
+          case "bossStart":
+            structureChanged = true;
+            break;
+          case "bossEnd":
+            audio.bossWin();
+            setBanner({ key: Date.now(), text: `🏆 نجوت من ${BOSS_INFO[event.kind].name}! +${event.stars} ⭐` });
+            setRunStars(run.stars);
+            addFx([{ x: 50, y: 50, type: "burst", color: "#ffd23f" }, { x: 30, y: 58, type: "burst", color: "#7dff9a" }, { x: 70, y: 58, type: "burst", color: "#8ff0ff" }]);
+            break;
+          case "crateWarn":
+            addFx([{ x: (event.lane + 0.5) * 33.333, y: 22, type: "target", color: "#ff5a3c" }]);
+            break;
+          case "crateDrop":
+            audio.crate();
+            break;
+          case "truckShift":
+            audio.horn();
+            break;
           case "crash":
             break;
         }
@@ -818,6 +1007,17 @@ export default function Home() {
         if (element) placeElement(entity, element);
       }
       if (visRef.current) visRef.current.style.opacity = String(1 - run.visibility);
+      if (run.boss && run.boss.phase === "on") {
+        if (policeRef.current) {
+          const x = (run.boss.policeX + 0.5) / 3 * roadWidthRef.current;
+          policeRef.current.style.transform = `translate3d(${x}px, ${0.97 * roadHeightRef.current}px, 0) translate(-50%, -50%)`;
+        }
+        if (truckRef.current) {
+          const x = (run.boss.truckX + 0.5) / 3 * roadWidthRef.current;
+          truckRef.current.style.transform = `translate3d(${x}px, ${0.07 * roadHeightRef.current}px, 0) translate(-50%, -50%)`;
+          truckRef.current.classList.toggle("is-shifting", run.boss.shiftWarn > 0);
+        }
+      }
 
       if (run.crashed) {
         if (structureChanged) setEntities([...run.entities]);
@@ -849,9 +1049,23 @@ export default function Home() {
         if (run.pendingMove === null && run.iceLinger <= 0) setWobbling(false);
         if (run.inputLock <= 0 && run.pendingSlide === null) setSpinning(false);
         if (run.splash <= 0) setSplashing(false);
+        if (run.air <= 0) setAirborne(false);
+        setMeters({ fuel: Math.round(run.fuel), boost: Math.floor(run.boost), boosting: run.boostTime });
+        const boss = run.boss;
+        setBossHud(boss ? {
+          kind: boss.kind,
+          phase: boss.phase,
+          left: Math.ceil(boss.time),
+          danger: boss.kind === "police" && boss.camp > 1.2,
+        } : null);
+        if (boss?.kind === "police" && boss.phase === "on") {
+          sirenTimer -= 0.1;
+          if (sirenTimer <= 0) { sirenTimer = 0.9; audio.siren(); }
+        }
         const ramp = 1 + Math.min(run.elapsed / 150, 1) * 0.6;
-        const nitro = run.powers.nitro > 0;
-        audio.setEngineSpeed(ramp * (nitro ? 1.75 : 1) * (run.powers.slowmo > 0 ? 0.55 : 1) * run.timeScale, nitro);
+        const nitro = run.powers.nitro > 0 || run.boostTime > 0;
+        const coast = run.coast > 0 ? run.coast / 1.5 : 1;
+        audio.setEngineSpeed(coast * ramp * (nitro ? 1.75 : 1) * (run.powers.slowmo > 0 ? 0.55 : 1) * run.timeScale, nitro);
       }
       frameRef.current = requestAnimationFrame(frame);
     };
@@ -984,6 +1198,23 @@ export default function Home() {
             <div className={`visibility-veil veil-${world.id === "desert" ? "sandstorm" : "fog"}`} ref={visRef} aria-hidden="true" />
             {splashing && <div className="splash-veil" aria-hidden="true" />}
             {slowmo && <div className="slowmo-vignette" aria-hidden="true" />}
+            <div className="meters" aria-label="الوقود والتعزيز">
+              <span className={`meter meter-fuel ${meters.fuel < 25 ? "is-low" : ""}`} data-testid="fuel-meter">
+                <b aria-hidden="true">⛽</b><i style={{ width: `${meters.fuel}%` }} />
+              </span>
+              <span className={`meter meter-boost ${meters.boost >= 100 ? "is-full" : ""} ${meters.boosting > 0 ? "is-on" : ""}`}>
+                <b aria-hidden="true">🚀</b><i style={{ width: `${meters.boosting > 0 ? (meters.boosting / 3) * 100 : meters.boost}%` }} />
+              </span>
+            </div>
+            {bossHud && (
+              <div className={`boss-bar bar-${bossHud.kind} phase-${bossHud.phase}`} data-testid="boss-bar">
+                <strong>{BOSS_INFO[bossHud.kind].icon} {BOSS_INFO[bossHud.kind].name}</strong>
+                <span>{bossHud.phase === "warn" ? "استعد..." : `${bossHud.left}ث`}</span>
+                {bossHud.phase === "on" && <i style={{ width: `${(bossHud.left / BOSS_DURATION) * 100}%` }} />}
+              </div>
+            )}
+            {bossHud?.danger && <div className="police-danger" aria-hidden="true" />}
+            {meters.boosting > 0 && <div className="boost-lines" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>}
             {comboHud.mult > 1 && (
               <div className="combo-badge" key={comboHud.pop} data-testid="combo-badge">
                 <strong>×{comboHud.mult}</strong>
@@ -999,6 +1230,12 @@ export default function Home() {
               nitro={nitroOn}
               spinning={spinning}
               wobbling={wobbling}
+              airborne={airborne}
+              stuntKey={stuntKey}
+              boosting={meters.boosting > 0}
+              boss={bossHud?.phase === "on" ? bossHud.kind : null}
+              policeRef={policeRef}
+              truckRef={truckRef}
               skin={skin}
               fx={fx}
               onFxDone={removeFx}
@@ -1024,7 +1261,7 @@ export default function Home() {
             {banner && <div className="world-banner" key={banner.key}>{banner.text}</div>}
             {countdown > 0 && <div className="countdown" key={countdown} aria-live="assertive">{countdown}</div>}
           </div>
-          <Controls onMove={move} disabled={crashed || paused} />
+          <Controls onMove={move} onBoost={boost} boost={meters.boost} boosting={meters.boosting > 0} disabled={crashed || paused} />
           {paused && (
             <div className="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
               <div className="pause-card">
@@ -1056,7 +1293,7 @@ export default function Home() {
         <section className="screen gameover-screen" aria-labelledby="crash-title">
           <Cloud className="gameover-cloud" />
           <div className="crash-bubble" aria-hidden="true">💥</div>
-          <h2 id="crash-title">اصطدمت السيارة!</h2>
+          <h2 id="crash-title">{result?.reason ?? "اصطدمت السيارة!"}</h2>
           <p>{result?.newBest ? "🎉 رقم قياسي جديد!" : "حاول مرة أخرى"}</p>
           <div className="final-score-card">
             <span>النقاط</span><strong>{score}</strong>
@@ -1065,6 +1302,8 @@ export default function Home() {
               <small>📍 {result?.distance ?? 0} م</small>
               <small>{WORLDS[result?.world ?? 0].icon} {WORLDS[result?.world ?? 0].name}</small>
               <small>🔥 أعلى كومبو: {result?.bestCombo ?? 0}</small>
+              <small>🌀 لفّات: {result?.stunts ?? 0}</small>
+              {(result?.bosses ?? 0) > 0 && <small>🏆 نجوت من {result?.bosses} زعيم</small>}
             </div>
             <small>🏆 أفضل نتيجة: {save.best} · رصيدك ⭐ {save.wallet}</small>
           </div>
