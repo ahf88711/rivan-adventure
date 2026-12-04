@@ -35,8 +35,11 @@ import {
 } from "./game/engine";
 import { HAPTIC, vibrate } from "./game/haptics";
 import { loadSave, writeSave, type SaveData } from "./game/storage";
+import { ACHIEVEMENTS, addRunToStats, newlyUnlocked, normalizeStats, type Achievement, type AchievementContext } from "./game/achievements";
+import { buyUpgrade, defaultUpgrades, upgradeEffects, type UpgradeId } from "./game/upgrades";
+import { AchievementsScreen, AchievementToast, UpgradesPanel } from "./screens/Progress";
 
-type Screen = "home" | "speed" | "garage" | "missions" | "playing" | "gameover";
+type Screen = "home" | "speed" | "garage" | "missions" | "achievements" | "playing" | "gameover";
 
 type Fx = { id: number; x: number; y: number; type: "spark" | "burst" | "text" | "ring" | "target"; text?: string; color?: string };
 
@@ -49,6 +52,7 @@ type RunResult = {
   stunts: number;
   bosses: number;
   reason: string;
+  unlocked: string[];
   newBest: boolean;
   completed: string[];
 };
@@ -121,12 +125,16 @@ function HomeScreen({
   onStart,
   onGarage,
   onMissions,
+  onAchievements,
+  achieved,
 }: {
   save: SaveData;
   claimable: number;
   onStart: () => void;
   onGarage: () => void;
   onMissions: () => void;
+  onAchievements: () => void;
+  achieved: number;
 }) {
   const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
   return (
@@ -160,6 +168,9 @@ function HomeScreen({
         <button className="button menu-tile" type="button" onClick={onMissions}>
           <span aria-hidden="true">📋</span> المهام
           {claimable > 0 && <b className="badge" aria-label={`${claimable} جوائز جاهزة`}>{claimable}</b>}
+        </button>
+        <button className="button menu-tile" type="button" onClick={onAchievements} data-testid="achievements-button">
+          <span aria-hidden="true">🏅</span> الإنجازات <small>{achieved}/{ACHIEVEMENTS.length}</small>
         </button>
       </div>
     </section>
@@ -221,11 +232,13 @@ function GarageScreen({
   save,
   onBuy,
   onSelect,
+  onUpgrade,
   onBack,
 }: {
   save: SaveData;
   onBuy: (skin: Skin) => void;
   onSelect: (skin: Skin) => void;
+  onUpgrade: (id: UpgradeId) => void;
   onBack: () => void;
 }) {
   return (
@@ -262,6 +275,7 @@ function GarageScreen({
           );
         })}
       </div>
+      <UpgradesPanel wallet={save.wallet} levels={save.upgrades} onBuy={onUpgrade} />
     </section>
   );
 }
@@ -333,6 +347,7 @@ const GameRoad = memo(function GameRoad({
   spinning,
   wobbling,
   airborne,
+  laneMs,
   stuntKey,
   boosting,
   boss,
@@ -351,6 +366,7 @@ const GameRoad = memo(function GameRoad({
   spinning: boolean;
   wobbling: boolean;
   airborne: boolean;
+  laneMs: number;
   stuntKey: number;
   boosting: boolean;
   boss: BossKind | null;
@@ -401,7 +417,7 @@ const GameRoad = memo(function GameRoad({
           className={`road-vehicle player-vehicle ${shielded ? "has-shield" : ""} ${nitro || boosting ? "has-nitro" : ""} ${boosting ? "has-boost" : ""} ${airborne ? "is-airborne" : ""}`}
           data-lane={lane}
           data-testid="player-car"
-          style={{ left: `${(lane + 0.5) * 33.333}%` }}
+          style={{ left: `${(lane + 0.5) * 33.333}%`, transitionDuration: `${laneMs}ms` }}
         >
           <span className="nitro-flame" aria-hidden="true" />
           <span className="dust dust-a" aria-hidden="true" />
@@ -514,6 +530,7 @@ export default function Home() {
   const [runStars, setRunStars] = useState(0);
   const [distance, setDistance] = useState(0);
   const [worldIndex, setWorldIndex] = useState(0);
+  const [toastQueue, setToastQueue] = useState<Achievement[]>([]);
   const [banner, setBanner] = useState<{ key: number; text: string } | null>(null);
   const [powerHud, setPowerHud] = useState<PowerHud[]>([]);
   const [crashed, setCrashed] = useState(false);
@@ -714,14 +731,35 @@ export default function Home() {
       })
       .map((index) => MISSION_POOL[index].label(MISSION_POOL[index].target));
 
+    // الإنجازات: إحصاءات العمر ثم ما فُتح للتو (مرة واحدة فقط)
+    const stats = addRunToStats(prev.stats, {
+      stars: run.stars,
+      distance: run.distance,
+      bestCombo: run.bestCombo,
+      stunts: run.stunts,
+      perfectLandings: run.perfectLandings,
+      bosses: run.bossesSurvived,
+      fuelPickups: run.fuelPickups,
+      nearMisses: run.nearMisses,
+      world: run.world,
+      boostsUsed: run.boostsUsed,
+    });
+    const nextTotal = prev.totalStars + run.stars;
+    const nextDistance = Math.max(prev.bestDistance, Math.floor(run.distance));
+    const unlockedNow = newlyUnlocked(prev.achievements, { stats, totalStars: nextTotal, bestDistance: nextDistance, owned: prev.owned, upgrades: prev.upgrades });
+    const reward = unlockedNow.reduce((sum, a) => sum + a.reward, 0);
+
     updateSave((draft) => ({
       ...draft,
       best: Math.max(draft.best, finalScore),
-      wallet: draft.wallet + run.stars,
-      totalStars: draft.totalStars + run.stars,
-      bestDistance: Math.max(draft.bestDistance, Math.floor(run.distance)),
+      wallet: draft.wallet + run.stars + reward,
+      totalStars: nextTotal,
+      bestDistance: nextDistance,
       daily: { ...draft.daily, progress },
+      stats,
+      achievements: [...draft.achievements, ...unlockedNow.map((a) => a.id)],
     }));
+    if (unlockedNow.length > 0) setToastQueue((q) => [...q, ...unlockedNow]);
 
     setResult({
       score: finalScore,
@@ -732,6 +770,7 @@ export default function Home() {
       stunts: run.stunts,
       bosses: run.bossesSurvived,
       reason: endReasonText(run),
+      unlocked: unlockedNow.map((a) => `${a.icon} ${a.title} (⭐ +${a.reward})`),
       newBest,
       completed,
     });
@@ -745,7 +784,7 @@ export default function Home() {
     if (gameOverTimerRef.current) clearTimeout(gameOverTimerRef.current);
     await audio.unlock();
     laneRef.current = 1;
-    runRef.current = createRun({ speed: selectedSpeed });
+    runRef.current = createRun({ speed: selectedSpeed, upgrades: saveRef.current.upgrades });
     entitiesRef.current = runRef.current.entities;
     crashedRef.current = false;
     pausedRef.current = false;
@@ -1038,7 +1077,7 @@ export default function Home() {
         setDistance(Math.floor(run.distance));
         setPowerHud(POWER_KINDS.filter((k) => run.powers[k] > 0).map((k) => ({
           kind: k,
-          ratio: k === "shield" ? 1 : run.powers[k] / POWERS[k].duration,
+          ratio: k === "shield" ? 1 : Math.min(1, run.powers[k] / (POWERS[k].duration * run.fx.powerMult)),
           left: Math.ceil(run.powers[k]),
         })));
         setComboHud((prev) => {
@@ -1089,6 +1128,16 @@ export default function Home() {
     return () => clearTimeout(timer);
   }, [banner]);
 
+  // إشعار الإنجاز: واحد في كل مرة مع نغمة واهتزاز
+  const toast = toastQueue[0] ?? null;
+  useEffect(() => {
+    if (!toast) return;
+    audio.bossWin();
+    if (saveRef.current.vibration) vibrate(HAPTIC.power);
+    const timer = setTimeout(() => setToastQueue((q) => q.slice(1)), 3200);
+    return () => clearTimeout(timer);
+  }, [toast, audio]);
+
   const toggleSound = async () => {
     const nextMuted = !saveRef.current.muted;
     updateSave((draft) => ({ ...draft, muted: nextMuted }));
@@ -1113,6 +1162,22 @@ export default function Home() {
     if (saveRef.current.wallet < skin.price || saveRef.current.owned.includes(skin.id)) return;
     audio.coinSpend();
     updateSave((draft) => ({ ...draft, wallet: draft.wallet - skin.price, owned: [...draft.owned, skin.id], skin: skin.id }));
+  };
+
+  const buyUpgradeLevel = (id: UpgradeId) => {
+    const current = saveRef.current;
+    const bought = buyUpgrade(current.wallet, current.upgrades, id);
+    if (!bought) return;
+    audio.coinSpend();
+    updateSave((draft) => ({ ...draft, wallet: bought.wallet, upgrades: bought.levels }));
+  };
+
+  const achievementContext: AchievementContext = {
+    stats: save.stats,
+    totalStars: save.totalStars,
+    bestDistance: save.bestDistance,
+    owned: save.owned,
+    upgrades: save.upgrades,
   };
 
   const selectSkin = (skin: Skin) => {
@@ -1153,6 +1218,8 @@ export default function Home() {
           onStart={() => { audio.unlock().catch(() => undefined); audio.click(); setScreen("speed"); }}
           onGarage={() => { audio.click(); setScreen("garage"); }}
           onMissions={() => { audio.click(); setScreen("missions"); }}
+          onAchievements={() => { audio.click(); setScreen("achievements"); }}
+          achieved={save.achievements.length}
         />
       )}
       {screen === "speed" && (
@@ -1163,7 +1230,9 @@ export default function Home() {
           onBack={() => setScreen("home")}
         />
       )}
-      {screen === "garage" && <GarageScreen save={save} onBuy={buySkin} onSelect={selectSkin} onBack={() => setScreen("home")} />}
+      {screen === "garage" && <GarageScreen save={save} onBuy={buySkin} onSelect={selectSkin} onUpgrade={buyUpgradeLevel} onBack={() => setScreen("home")} />}
+      {screen === "achievements" && <AchievementsScreen unlocked={save.achievements} context={achievementContext} onBack={() => setScreen("home")} />}
+      <AchievementToast item={toast} />
       {screen === "missions" && <MissionsScreen save={save} onClaim={claimMission} onBack={() => setScreen("home")} />}
       {screen === "playing" && (
         <section
@@ -1232,6 +1301,7 @@ export default function Home() {
               wobbling={wobbling}
               airborne={airborne}
               stuntKey={stuntKey}
+              laneMs={upgradeEffects(save.upgrades).laneMs}
               boosting={meters.boosting > 0}
               boss={bossHud?.phase === "on" ? bossHud.kind : null}
               policeRef={policeRef}
@@ -1307,6 +1377,11 @@ export default function Home() {
             </div>
             <small>🏆 أفضل نتيجة: {save.best} · رصيدك ⭐ {save.wallet}</small>
           </div>
+          {result && result.unlocked.length > 0 && (
+            <div className="completed-missions" data-testid="unlocked-list">
+              {result.unlocked.map((label) => <span key={label}>🏅 {label}</span>)}
+            </div>
+          )}
           {result && result.completed.length > 0 && (
             <div className="completed-missions">
               {result.completed.map((label) => <span key={label}>✅ {label}</span>)}
@@ -1334,5 +1409,8 @@ function loadSaveFallback(): SaveData {
     bestDistance: 0,
     totalStars: 0,
     daily: { day: "", missions: [], progress: {}, claimed: [] },
+    upgrades: defaultUpgrades(),
+    stats: normalizeStats(null),
+    achievements: [],
   };
 }

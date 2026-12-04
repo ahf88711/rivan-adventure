@@ -10,6 +10,7 @@ import {
   type PowerKind,
   type Speed,
 } from "./data.ts";
+import { upgradeEffects, type UpgradeLevels } from "./upgrades.ts";
 
 const COIN_POINTS = 15;
 const RAMP_SECONDS = 150;
@@ -78,6 +79,8 @@ const LOW_FUEL = 25;
 export type StepInput = { move?: -1 | 0 | 1 };
 
 export type RunState = {
+  /** تأثيرات التطوير: وقود، نقاط، مدة القوى */
+  fx: ReturnType<typeof upgradeEffects>;
   speed: Speed;
   elapsed: number;
   distance: number;
@@ -151,9 +154,10 @@ export function comboMultiplier(combo: number) {
   return 1;
 }
 
-export function createRun(options: { speed?: Speed; lane?: Lane } = {}): RunState {
+export function createRun(options: { speed?: Speed; lane?: Lane; upgrades?: Partial<UpgradeLevels> } = {}): RunState {
   const lane = options.lane ?? 1;
   return {
+    fx: upgradeEffects(options.upgrades),
     speed: options.speed ?? "medium",
     elapsed: 0,
     distance: 0,
@@ -303,7 +307,7 @@ export function forceWeather(state: RunState, kind: "sandstorm" | "fog") {
 }
 
 function addBonus(state: RunState, base: number) {
-  state.score += base * comboMultiplier(state.combo);
+  state.score += base * comboMultiplier(state.combo) * state.fx.scoreMult;
 }
 
 function updateBullet(state: RunState, realDt: number) {
@@ -700,7 +704,7 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
   // الوقود
   const tierDrain = state.speed === "light" ? 0.9 : state.speed === "fast" ? 1.15 : 1;
   if (state.coast <= 0) {
-    state.fuel = Math.max(0, state.fuel - sim * FUEL_DRAIN * tierDrain * (state.powers.slowmo > 0 ? 0.6 : 1));
+    state.fuel = Math.max(0, state.fuel - sim * FUEL_DRAIN * tierDrain * state.fx.fuelDrain * (state.powers.slowmo > 0 ? 0.6 : 1));
     if (state.fuel < LOW_FUEL && state.fuel > 0) {
       state.lowFuelBeep -= sim;
       if (state.lowFuelBeep <= 0) {
@@ -732,7 +736,7 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
 
   state.roadShift = (state.roadShift + sim * travel * 7) % 88;
   state.distance += travel * sim * 0.8;
-  state.score += sim * 10 * ramp * config.reward * (nitro ? 2 : 1);
+  state.score += sim * 10 * ramp * config.reward * (nitro ? 2 : 1) * state.fx.scoreMult;
   state.spawn -= sim * (slow ? 0.6 : 1) * (nitro ? 1.4 : 1);
 
   const list = state.entities;
@@ -914,7 +918,7 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
       if (hitting && entity.power) {
         const power = entity.power;
         entity.y = 999;
-        state.powers[power] = POWERS[power].duration;
+        state.powers[power] = POWERS[power].duration * state.fx.powerMult;
         state.powersTaken += 1;
         events.push({ type: "power", power });
         structure = true;

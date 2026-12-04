@@ -1,4 +1,4 @@
-const CACHE_NAME = "abu-alyaa-v7";
+const CACHE_NAME = "abu-alyaa-v8";
 const BASE_PATH = new URL(self.registration.scope).pathname;
 const APP_SHELL = [
   BASE_PATH,
