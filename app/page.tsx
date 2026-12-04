@@ -1,58 +1,67 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { GameAudio } from "./game/audio";
+import {
+  CAR_COLORS,
+  MISSION_POOL,
+  POWER_KINDS,
+  POWERS,
+  SKINS,
+  SPEEDS,
+  WORLDS,
+  worldIndexFor,
+  type Entity,
+  type Lane,
+  type MissionKind,
+  type PowerKind,
+  type Skin,
+  type Speed,
+} from "./game/data";
+import { loadSave, writeSave, type SaveData } from "./game/storage";
 
-type Screen = "home" | "speed" | "playing" | "gameover";
-type Speed = "light" | "medium" | "fast";
-type Lane = 0 | 1 | 2;
+type Screen = "home" | "speed" | "garage" | "missions" | "playing" | "gameover";
 
-type Obstacle = {
-  id: number;
-  row: number;
-  lane: Lane;
-  y: number;
-  color: string;
-  kind: "car" | "van" | "coin";
-};
-
-const SPEEDS: Record<Speed, {
-  label: string;
-  hint: string;
-  icon: string;
-  travel: number;
-  spawn: number;
-  doubleChance: number;
-}> = {
-  light: { label: "خفيف", hint: "للبداية الهادئة", icon: "🐢", travel: 25, spawn: 1.7, doubleChance: 0.2 },
-  medium: { label: "متوسط", hint: "مرح وتحدٍ متوازن", icon: "🚙", travel: 32, spawn: 1.42, doubleChance: 0.34 },
-  fast: { label: "سريع", hint: "للسائق الشجاع", icon: "⚡", travel: 39, spawn: 1.2, doubleChance: 0.46 },
-};
-
-const CAR_COLORS = ["#ef5f62", "#4e9eea", "#8a66db", "#44b87a", "#ff8b42"];
-const BEST_SCORE_KEY = "rivan-adventure-best";
 const COIN_POINTS = 15;
-const RAMP_SECONDS = 120; // يصل التسارع التدريجي إلى حده الأقصى بعد دقيقتين
-const RAMP_MAX = 0.5; // +50% كحد أقصى
+const RAMP_SECONDS = 150;
+const RAMP_MAX = 0.6;
 const HIT_ZONE = { from: 70, to: 87 };
+const NEAR_MISS_WINDOW = 0.45;
+
+type Fx = { id: number; x: number; y: number; type: "spark" | "burst" | "text" | "ring"; text?: string; color?: string };
+
+type RunResult = {
+  score: number;
+  stars: number;
+  distance: number;
+  world: number;
+  newBest: boolean;
+  completed: string[];
+};
+
+type PowerHud = { kind: PowerKind; ratio: number; left: number };
 
 function Vehicle({
   color,
   player = false,
   kind = "car",
+  pattern,
   className = "",
 }: {
   color: string;
   player?: boolean;
   kind?: "car" | "van";
+  pattern?: Skin["pattern"];
   className?: string;
 }) {
   return (
     <div
-      className={`vehicle-body ${player ? "rivan-car" : "traffic-car"} ${kind} ${className}`}
+      className={`vehicle-body ${player ? "rivan-car" : "traffic-car"} ${kind} ${pattern ? `pattern-${pattern}` : ""} ${className}`}
       style={{ "--car-color": color } as CSSProperties}
       aria-hidden="true"
     >
+      {pattern && <span className="car-pattern" />}
       {player && <span className="car-star">★</span>}
       <span className="car-window" />
       <span className="car-bumper" />
@@ -68,28 +77,57 @@ function Cloud({ className }: { className: string }) {
   return <span className={`cloud ${className}`} aria-hidden="true" />;
 }
 
-function HomeScreen({ onStart }: { onStart: () => void }) {
+function WalletChip({ wallet }: { wallet: number }) {
+  return <span className="wallet-chip" aria-label={`رصيد النجوم ${wallet}`}>⭐ {wallet}</span>;
+}
+
+function HomeScreen({
+  save,
+  claimable,
+  onStart,
+  onGarage,
+  onMissions,
+}: {
+  save: SaveData;
+  claimable: number;
+  onStart: () => void;
+  onGarage: () => void;
+  onMissions: () => void;
+}) {
+  const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
   return (
     <section className="screen home-screen" aria-labelledby="game-title">
       <Cloud className="cloud-one" />
       <Cloud className="cloud-two" />
       <div className="sun" aria-hidden="true" />
-      <div className="eyebrow">رحلة مرِحة على الطريق</div>
+      <div className="home-topbar">
+        <WalletChip wallet={save.wallet} />
+        <span className="best-chip">🏆 {save.best}</span>
+      </div>
+      <div className="eyebrow">رحلة عبر خمسة عوالم</div>
       <h1 id="game-title">لعبة <span>أبو علياء</span></h1>
-      <p className="home-lead">تفادَ السيارات، اجمع النجوم ⭐ وحطّم رقمك القياسي!</p>
+      <p className="home-lead">تفادَ السيارات، اجمع النجوم، والتقط القوى الخاصة!</p>
       <div className="home-scene" aria-hidden="true">
         <span className="tree tree-a">♣</span>
         <span className="tree tree-b">♣</span>
         <div className="preview-road">
           <span className="preview-line line-a" />
           <span className="preview-line line-b" />
-          <Vehicle color="#ffc12e" player className="preview-car" />
+          <Vehicle color={skin.color} pattern={skin.pattern} player className="preview-car" />
         </div>
       </div>
       <button className="button primary-button" type="button" onClick={onStart}>
         <span>ابدأ</span><b aria-hidden="true">←</b>
       </button>
-      <small className="home-tip">استخدم الأزرار لتحريك السيارة</small>
+      <div className="home-actions">
+        <button className="button menu-tile" type="button" onClick={onGarage}>
+          <span aria-hidden="true">🚗</span> الكراج
+        </button>
+        <button className="button menu-tile" type="button" onClick={onMissions}>
+          <span aria-hidden="true">📋</span> المهام
+          {claimable > 0 && <b className="badge" aria-label={`${claimable} جوائز جاهزة`}>{claimable}</b>}
+        </button>
+      </div>
     </section>
   );
 }
@@ -111,7 +149,7 @@ function SpeedScreen({
       <button className="round-button back-button" type="button" onClick={onBack} aria-label="العودة إلى القائمة">↩</button>
       <div className="speed-flag" aria-hidden="true">🏁</div>
       <h2 id="speed-title">اختر السرعة</h2>
-      <p>يمكنك اختيار المستوى المناسب لك</p>
+      <p>السرعة الأعلى تعطيك نقاطًا أكثر</p>
       <div className="speed-list" role="radiogroup" aria-label="سرعة اللعبة">
         {(Object.keys(SPEEDS) as Speed[]).map((speed) => {
           const option = SPEEDS[speed];
@@ -133,6 +171,11 @@ function SpeedScreen({
           );
         })}
       </div>
+      <div className="power-legend" aria-label="القوى الخاصة">
+        {POWER_KINDS.map((kind) => (
+          <span key={kind} className="legend-item"><b aria-hidden="true">{POWERS[kind].icon}</b>{POWERS[kind].name}</span>
+        ))}
+      </div>
       <button className="button primary-button play-button" type="button" onClick={onPlay}>
         ابدأ اللعب <span aria-hidden="true">🚗</span>
       </button>
@@ -140,30 +183,136 @@ function SpeedScreen({
   );
 }
 
-function ScorePill({ score, best, stars }: { score: number; best: number; stars: number }) {
+function GarageScreen({
+  save,
+  onBuy,
+  onSelect,
+  onBack,
+}: {
+  save: SaveData;
+  onBuy: (skin: Skin) => void;
+  onSelect: (skin: Skin) => void;
+  onBack: () => void;
+}) {
   return (
-    <div className="score-pill">
-      <strong>النقاط: <span data-testid="score">{score}</span></strong>
-      <small>⭐ {stars} · أفضل نتيجة: {best}</small>
-    </div>
+    <section className="screen garage-screen" aria-labelledby="garage-title">
+      <button className="round-button back-button" type="button" onClick={onBack} aria-label="العودة إلى القائمة">↩</button>
+      <h2 id="garage-title">🚗 الكراج</h2>
+      <p className="garage-lead">اجمع النجوم في الطريق واشترِ بها سيارات جديدة</p>
+      <WalletChip wallet={save.wallet} />
+      <div className="garage-grid">
+        {SKINS.map((skin) => {
+          const owned = save.owned.includes(skin.id);
+          const selected = save.skin === skin.id;
+          const affordable = save.wallet >= skin.price;
+          return (
+            <div className={`garage-card ${selected ? "is-selected" : ""}`} key={skin.id} data-skin={skin.id}>
+              <div className="garage-car"><Vehicle color={skin.color} pattern={skin.pattern} player /></div>
+              <strong>{skin.name}</strong>
+              {selected ? (
+                <span className="garage-tag">✓ مختارة</span>
+              ) : owned ? (
+                <button type="button" className="button garage-button" onClick={() => onSelect(skin)}>اختيار</button>
+              ) : (
+                <button
+                  type="button"
+                  className="button garage-button buy"
+                  disabled={!affordable}
+                  onClick={() => onBuy(skin)}
+                  aria-label={`شراء ${skin.name} بـ ${skin.price} نجمة`}
+                >
+                  ⭐ {skin.price}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
-function GameRoad({
+function missionProgress(save: SaveData, kind: MissionKind) {
+  return save.daily.progress[kind] ?? 0;
+}
+
+function MissionsScreen({
+  save,
+  onClaim,
+  onBack,
+}: {
+  save: SaveData;
+  onClaim: (index: number) => void;
+  onBack: () => void;
+}) {
+  return (
+    <section className="screen missions-screen" aria-labelledby="missions-title">
+      <button className="round-button back-button" type="button" onClick={onBack} aria-label="العودة إلى القائمة">↩</button>
+      <h2 id="missions-title">📋 مهام اليوم</h2>
+      <p className="garage-lead">تتجدد المهام كل يوم — أكملها واربح نجومًا</p>
+      <WalletChip wallet={save.wallet} />
+      <ul className="mission-list">
+        {save.daily.missions.map((index) => {
+          const mission = MISSION_POOL[index];
+          const progress = Math.min(missionProgress(save, mission.kind), mission.target);
+          const done = progress >= mission.target;
+          const claimed = save.daily.claimed.includes(index);
+          return (
+            <li className={`mission-card ${done ? "is-done" : ""}`} key={index}>
+              <div className="mission-copy">
+                <strong>{mission.label(mission.target)}</strong>
+                <div className="mission-bar" aria-hidden="true"><i style={{ width: `${(progress / mission.target) * 100}%` }} /></div>
+                <small>{mission.kind === "world" ? (done ? "تم" : "لم تصل بعد") : `${Math.floor(progress)} / ${mission.target}`}</small>
+              </div>
+              {claimed ? (
+                <span className="garage-tag">✓ استلمت</span>
+              ) : (
+                <button type="button" className="button garage-button buy" disabled={!done} onClick={() => onClaim(index)}>
+                  ⭐ {mission.reward}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="world-legend">
+        <h3>العوالم</h3>
+        <ol>
+          {WORLDS.map((world) => (
+            <li key={world.id} className={save.bestDistance >= world.from ? "is-unlocked" : ""}>
+              <span aria-hidden="true">{world.icon}</span> {world.name}
+              <small>{world.from === 0 ? "البداية" : `${world.from} م`}</small>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+const GameRoad = memo(function GameRoad({
   roadRef,
   lane,
-  obstacles,
-  crashed,
+  entities,
+  shielded,
+  nitro,
+  skin,
+  fx,
+  onFxDone,
   register,
 }: {
   roadRef: React.RefObject<HTMLDivElement | null>;
   lane: Lane;
-  obstacles: Obstacle[];
-  crashed: boolean;
+  entities: Entity[];
+  shielded: boolean;
+  nitro: boolean;
+  skin: Skin;
+  fx: Fx[];
+  onFxDone: (id: number) => void;
   register: (id: number, element: HTMLDivElement | null) => void;
 }) {
   return (
-    <div className={`game-board ${crashed ? "is-crashed" : ""}`} data-testid="game-board">
+    <>
       <div className="grass-pattern grass-left" aria-hidden="true"><i /><i /><i /></div>
       <div className="grass-pattern grass-right" aria-hidden="true"><i /><i /><i /></div>
       <div className="road" ref={roadRef} data-testid="three-lane-road">
@@ -171,33 +320,54 @@ function GameRoad({
         <span className="curb curb-right" />
         <span className="lane-divider divider-one" />
         <span className="lane-divider divider-two" />
-        {obstacles.map((obstacle) => (
+        {entities.map((entity) => (
           <div
-            className={`road-vehicle obstacle ${obstacle.kind === "coin" ? "coin-pickup" : ""}`}
-            data-lane={obstacle.lane}
-            data-row={obstacle.row}
-            data-kind={obstacle.kind}
-            key={obstacle.id}
-            ref={(element) => register(obstacle.id, element)}
-            style={{ left: `${(obstacle.lane + 0.5) * 33.333}%`, top: 0 }}
+            className={`road-vehicle obstacle kind-${entity.kind}`}
+            data-lane={entity.lane}
+            data-row={entity.row}
+            data-kind={entity.kind}
+            data-power={entity.power}
+            key={entity.id}
+            ref={(element) => register(entity.id, element)}
+            style={{ left: `${(entity.lane + 0.5) * 33.333}%`, top: 0 }}
           >
-            {obstacle.kind === "coin"
-              ? <span className="star-coin" aria-hidden="true">★</span>
-              : <Vehicle color={obstacle.color} kind={obstacle.kind} />}
+            {entity.kind === "coin" && <span className="star-coin" aria-hidden="true">★</span>}
+            {entity.kind === "power" && entity.power && (
+              <span className="power-bubble" style={{ "--power-color": POWERS[entity.power].color } as CSSProperties} aria-hidden="true">
+                {POWERS[entity.power].icon}
+              </span>
+            )}
+            {(entity.kind === "car" || entity.kind === "van") && <Vehicle color={entity.color} kind={entity.kind} />}
           </div>
         ))}
         <div
-          className="road-vehicle player-vehicle"
+          className={`road-vehicle player-vehicle ${shielded ? "has-shield" : ""} ${nitro ? "has-nitro" : ""}`}
           data-lane={lane}
           data-testid="player-car"
           style={{ left: `${(lane + 0.5) * 33.333}%` }}
         >
-          <Vehicle color="#ffc12e" player />
+          <span className="nitro-flame" aria-hidden="true" />
+          <span className="dust dust-a" aria-hidden="true" />
+          <span className="dust dust-b" aria-hidden="true" />
+          <Vehicle color={skin.color} pattern={skin.pattern} player />
+          <span className="shield-bubble" aria-hidden="true" />
         </div>
+        {fx.map((item) => (
+          <span
+            key={item.id}
+            className={`fx fx-${item.type}`}
+            style={{ left: `${item.x}%`, top: `${item.y}%`, "--fx-color": item.color ?? "#ffd23f" } as CSSProperties}
+            onAnimationEnd={() => onFxDone(item.id)}
+            dir={item.text && !/[\u0600-\u06FF]/.test(item.text) ? "ltr" : undefined}
+            aria-hidden="true"
+          >
+            {item.type === "text" ? item.text : item.type === "spark" || item.type === "burst" ? <><i /><i /><i /><i /><i /><i /></> : null}
+          </span>
+        ))}
       </div>
-    </div>
+    </>
   );
-}
+});
 
 function Controls({ onMove, disabled }: { onMove: (direction: -1 | 1) => void; disabled: boolean }) {
   const handleKey = (direction: -1 | 1) => (event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -233,52 +403,92 @@ function Controls({ onMove, disabled }: { onMove: (direction: -1 | 1) => void; d
   );
 }
 
+function createRun() {
+  return {
+    elapsed: 0,
+    distance: 0,
+    roadShift: 0,
+    score: 0,
+    stars: 0,
+    powersTaken: 0,
+    nearMisses: 0,
+    spawn: 0.75,
+    nextRow: 1,
+    world: 0,
+    invulnerable: 0,
+    hudTimer: 0,
+    lastLaneChange: { from: 1 as Lane, at: -10 },
+    powers: { shield: 0, magnet: 0, nitro: 0, slowmo: 0 } as Record<PowerKind, number>,
+    passed: new Set<number>(),
+    nearChecked: new Set<number>(),
+  };
+}
+
 export default function Home() {
   const [screen, setScreen] = useState<Screen>("home");
+  const [save, setSave] = useState<SaveData>(() => (typeof window === "undefined" ? loadSaveFallback() : loadSave()));
   const [selectedSpeed, setSelectedSpeed] = useState<Speed>("medium");
   const [lane, setLane] = useState<Lane>(1);
-  const [obstacles, setObstacles] = useState<Obstacle[]>([]);
+  const [entities, setEntities] = useState<Entity[]>([]);
   const [score, setScore] = useState(0);
-  const [best, setBest] = useState(0);
-  const [muted, setMuted] = useState(false);
+  const [runStars, setRunStars] = useState(0);
+  const [distance, setDistance] = useState(0);
+  const [worldIndex, setWorldIndex] = useState(0);
+  const [banner, setBanner] = useState<{ key: number; text: string } | null>(null);
+  const [powerHud, setPowerHud] = useState<PowerHud[]>([]);
   const [crashed, setCrashed] = useState(false);
-  const [stars, setStars] = useState(0);
-  const [isNewBest, setIsNewBest] = useState(false);
+  const [shake, setShake] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const [fx, setFx] = useState<Fx[]>([]);
+  const [result, setResult] = useState<RunResult | null>(null);
 
+  const [audio] = useState(() => new GameAudio());
+
+  const saveRef = useRef(save);
   const roadRef = useRef<HTMLDivElement>(null);
   const laneRef = useRef<Lane>(1);
-  const obstaclesRef = useRef<Obstacle[]>([]);
-  const scoreRef = useRef(0);
-  const starsRef = useRef(0);
-  const elementsRef = useRef(new Map<number, HTMLDivElement>());
-  const roadHeightRef = useRef(0);
-  const mutedRef = useRef(false);
+  const entitiesRef = useRef<Entity[]>([]);
+  const runRef = useRef(createRun());
   const crashedRef = useRef(false);
+  const pausedRef = useRef(false);
   const frameRef = useRef(0);
   const nextIdRef = useRef(1);
-  const nextRowRef = useRef(1);
-  const spawnRef = useRef(0.8);
-  const passedRowsRef = useRef(new Set<number>());
+  const fxIdRef = useRef(1);
+  const elementsRef = useRef(new Map<number, HTMLDivElement>());
+  const roadHeightRef = useRef(0);
   const gameOverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const audioRef = useRef<{
-    context: AudioContext;
-    engine: OscillatorNode | null;
-    engineGain: GainNode | null;
-  } | null>(null);
+
+  const updateSave = useCallback((mutate: (draft: SaveData) => SaveData) => {
+    setSave((prev) => {
+      const next = mutate(prev);
+      saveRef.current = next;
+      writeSave(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    const stored = Number.parseInt(window.localStorage.getItem(BEST_SCORE_KEY) ?? "0", 10);
-    const bestFrame = Number.isFinite(stored) && stored > 0
-      ? window.requestAnimationFrame(() => setBest(stored))
-      : 0;
+    audio.setMuted(saveRef.current.muted);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => undefined);
     }
-    return () => window.cancelAnimationFrame(bestFrame);
+    // فتح الصوت على iOS عند أول لمسة
+    const unlock = () => { audio.unlock().catch(() => undefined); };
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, [audio]);
+
+  const addFx = useCallback((items: Omit<Fx, "id">[]) => {
+    setFx((prev) => [...prev.slice(-14), ...items.map((item) => ({ ...item, id: fxIdRef.current++ }))]);
   }, []);
 
-  const placeElement = useCallback((obstacle: Obstacle, element: HTMLDivElement) => {
-    element.style.transform = `translate3d(-50%, ${(obstacle.y / 100) * roadHeightRef.current}px, 0) translateY(-50%)`;
+  const removeFx = useCallback((id: number) => {
+    setFx((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const placeElement = useCallback((entity: Entity, element: HTMLDivElement) => {
+    element.style.transform = `translate3d(-50%, ${(entity.y / 100) * roadHeightRef.current}px, 0) translateY(-50%)`;
   }, []);
 
   const register = useCallback((id: number, element: HTMLDivElement | null) => {
@@ -287,133 +497,151 @@ export default function Home() {
       return;
     }
     elementsRef.current.set(id, element);
-    const obstacle = obstaclesRef.current.find((item) => item.id === id);
-    if (obstacle) {
+    const entity = entitiesRef.current.find((item) => item.id === id);
+    if (entity) {
       if (!roadHeightRef.current) roadHeightRef.current = element.parentElement?.clientHeight ?? 0;
-      placeElement(obstacle, element);
+      placeElement(entity, element);
     }
   }, [placeElement]);
 
-  const ensureAudio = useCallback(async () => {
-    if (!audioRef.current) {
-      const AudioConstructor = window.AudioContext ??
-        (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioConstructor) return null;
-      audioRef.current = { context: new AudioConstructor(), engine: null, engineGain: null };
-    }
-    if (audioRef.current.context.state === "suspended") {
-      await audioRef.current.context.resume();
-    }
-    return audioRef.current;
-  }, []);
+  const pause = useCallback(() => {
+    if (pausedRef.current || crashedRef.current) return;
+    pausedRef.current = true;
+    setPaused(true);
+    setCountdown(0);
+    audio.pauseEngine(true);
+  }, [audio]);
 
-  const stopEngine = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio?.engine) return;
-    try { audio.engine.stop(); } catch { /* already stopped */ }
-    audio.engine.disconnect();
-    audio.engineGain?.disconnect();
-    audio.engine = null;
-    audio.engineGain = null;
-  }, []);
+  const resume = useCallback(() => {
+    if (!pausedRef.current) return;
+    audio.unlock().catch(() => undefined);
+    audio.click();
+    setPaused(false);
+    setCountdown(3);
+  }, [audio]);
 
-  const startEngine = useCallback(async () => {
-    if (mutedRef.current) return;
-    const audio = await ensureAudio();
-    if (!audio || audio.engine) return;
-    const oscillator = audio.context.createOscillator();
-    const gain = audio.context.createGain();
-    oscillator.type = "sawtooth";
-    oscillator.frequency.value = 72;
-    gain.gain.value = 0.018;
-    oscillator.connect(gain).connect(audio.context.destination);
-    oscillator.start();
-    audio.engine = oscillator;
-    audio.engineGain = gain;
-  }, [ensureAudio]);
+  // أداة اختبار في وضع التطوير فقط (لا تدخل في نسخة الإنتاج)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (window as typeof window & { __abuAlyaa?: unknown }).__abuAlyaa = {
+      setDistance: (meters: number) => { runRef.current.distance = meters; },
+      givePower: (kind: PowerKind) => { runRef.current.powers[kind] = POWERS[kind].duration; },
+      addWallet: (amount: number) => updateSave((draft) => ({ ...draft, wallet: draft.wallet + amount })),
+    };
+  }, [updateSave]);
 
-  const playTone = useCallback((frequency: number, duration = 0.09, volume = 0.055, type: OscillatorType = "sine") => {
-    if (mutedRef.current) return;
-    const audio = audioRef.current;
-    if (!audio || audio.context.state !== "running") return;
-    const oscillator = audio.context.createOscillator();
-    const gain = audio.context.createGain();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency, audio.context.currentTime);
-    gain.gain.setValueAtTime(volume, audio.context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, audio.context.currentTime + duration);
-    oscillator.connect(gain).connect(audio.context.destination);
-    oscillator.start();
-    oscillator.stop(audio.context.currentTime + duration);
-  }, []);
+  // عدّ تنازلي قصير قبل المتابعة حتى لا يُفاجأ اللاعب
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = setTimeout(() => {
+      if (countdown === 1) {
+        pausedRef.current = false;
+        audio.pauseEngine(false);
+      }
+      setCountdown(countdown - 1);
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [audio, countdown]);
 
-  const playCrash = useCallback(() => {
-    if (mutedRef.current) return;
-    const audio = audioRef.current;
-    if (!audio) return;
-    const oscillator = audio.context.createOscillator();
-    const gain = audio.context.createGain();
-    oscillator.type = "triangle";
-    oscillator.frequency.setValueAtTime(180, audio.context.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(55, audio.context.currentTime + 0.36);
-    gain.gain.setValueAtTime(0.13, audio.context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, audio.context.currentTime + 0.38);
-    oscillator.connect(gain).connect(audio.context.destination);
-    oscillator.start();
-    oscillator.stop(audio.context.currentTime + 0.4);
-  }, []);
+  // إيقاف تلقائي عند الخروج من التطبيق أو تغيير التبويب
+  useEffect(() => {
+    if (screen !== "playing") return;
+    const onHide = () => { if (document.visibilityState === "hidden") pause(); };
+    const onPageHide = () => pause();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("blur", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("blur", onPageHide);
+    };
+  }, [pause, screen]);
 
-  const finishGame = useCallback((finalScore: number) => {
+  const finishGame = useCallback(() => {
     if (crashedRef.current) return;
     crashedRef.current = true;
+    const run = runRef.current;
     setCrashed(true);
-    stopEngine();
-    playCrash();
-    const rounded = Math.floor(finalScore);
-    const nextBest = Math.max(best, rounded);
-    if (nextBest > best) {
-      setIsNewBest(rounded > 0);
-      setBest(nextBest);
-      window.localStorage.setItem(BEST_SCORE_KEY, String(nextBest));
-    }
+    setShake((s) => s + 1);
+    audio.stopEngine();
+    audio.crash();
+    const finalScore = Math.floor(run.score);
+    const prev = saveRef.current;
+    const newBest = finalScore > prev.best && finalScore > 0;
+
+    // تحديث المهام اليومية
+    const progress = { ...prev.daily.progress };
+    const bump = (kind: MissionKind, value: number, max = false) => {
+      progress[kind] = max ? Math.max(progress[kind] ?? 0, value) : (progress[kind] ?? 0) + value;
+    };
+    bump("stars", run.stars);
+    bump("distance", Math.floor(run.distance));
+    bump("powers", run.powersTaken);
+    bump("runs", 1);
+    bump("nearMiss", run.nearMisses);
+    bump("world", run.world, true);
+    const completed = prev.daily.missions
+      .filter((index) => {
+        const m = MISSION_POOL[index];
+        return (prev.daily.progress[m.kind] ?? 0) < m.target && (progress[m.kind] ?? 0) >= m.target;
+      })
+      .map((index) => MISSION_POOL[index].label(MISSION_POOL[index].target));
+
+    updateSave((draft) => ({
+      ...draft,
+      best: Math.max(draft.best, finalScore),
+      wallet: draft.wallet + run.stars,
+      totalStars: draft.totalStars + run.stars,
+      bestDistance: Math.max(draft.bestDistance, Math.floor(run.distance)),
+      daily: { ...draft.daily, progress },
+    }));
+
+    setResult({ score: finalScore, stars: run.stars, distance: Math.floor(run.distance), world: run.world, newBest, completed });
     gameOverTimerRef.current = setTimeout(() => {
-      setScore(rounded);
+      setScore(finalScore);
       setScreen("gameover");
-    }, 480);
-  }, [best, playCrash, stopEngine]);
+    }, 700);
+  }, [audio, updateSave]);
 
   const startGame = useCallback(async () => {
     if (gameOverTimerRef.current) clearTimeout(gameOverTimerRef.current);
+    await audio.unlock();
     laneRef.current = 1;
-    obstaclesRef.current = [];
-    scoreRef.current = 0;
-    starsRef.current = 0;
-    spawnRef.current = 0.75;
-    passedRowsRef.current.clear();
+    entitiesRef.current = [];
+    runRef.current = createRun();
     crashedRef.current = false;
+    pausedRef.current = false;
+    setPaused(false);
+    setCountdown(0);
     setLane(1);
-    setObstacles([]);
+    setEntities([]);
     setScore(0);
-    setStars(0);
-    setIsNewBest(false);
+    setRunStars(0);
+    setDistance(0);
+    setWorldIndex(0);
+    setPowerHud([]);
+    setFx([]);
+    setBanner({ key: Date.now(), text: `${WORLDS[0].icon} ${WORLDS[0].name}` });
     setCrashed(false);
+    setResult(null);
     setScreen("playing");
-    await ensureAudio();
-    playTone(420, 0.1, 0.06);
-    await startEngine();
-  }, [ensureAudio, playTone, startEngine]);
+    audio.click();
+    audio.startEngine();
+  }, [audio]);
 
   const move = useCallback((direction: -1 | 1) => {
-    if (screen !== "playing" || crashedRef.current) return;
+    if (screen !== "playing" || crashedRef.current || pausedRef.current) return;
     const target = Math.max(0, Math.min(2, laneRef.current + direction)) as Lane;
     if (target === laneRef.current) {
-      playTone(150, 0.055, 0.025);
+      audio.bump();
       return;
     }
+    runRef.current.lastLaneChange = { from: laneRef.current, at: runRef.current.elapsed };
     laneRef.current = target;
     setLane(target);
-    playTone(direction > 0 ? 360 : 310, 0.07, 0.04);
-  }, [playTone, screen]);
+    audio.swoosh();
+  }, [audio, screen]);
 
   useEffect(() => {
     if (screen !== "playing") return;
@@ -421,125 +649,212 @@ export default function Home() {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         move(event.key === "ArrowLeft" ? -1 : 1);
+      } else if (event.key === "Escape" || event.key === "p" || event.key === "P") {
+        event.preventDefault();
+        if (pausedRef.current) resume(); else pause();
       }
     };
     window.addEventListener("keydown", onKeyDown, { passive: false });
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [move, screen]);
+  }, [move, pause, resume, screen]);
 
+  // حلقة اللعب: تتوقف تمامًا عند الإيقاف المؤقت، وتبدأ بتوقيت جديد عند المتابعة (بدون قفزة)
+  const running = screen === "playing" && !paused && countdown === 0;
   useEffect(() => {
-    if (screen !== "playing") return;
+    if (!running) return;
     const config = SPEEDS[selectedSpeed];
     let lastTime = performance.now();
-    let elapsed = 0;
-    let roadShift = 0;
-    let shownScore = 0;
 
     const measure = () => {
       roadHeightRef.current = roadRef.current?.clientHeight ?? 0;
-      for (const obstacle of obstaclesRef.current) {
-        const element = elementsRef.current.get(obstacle.id);
-        if (element) placeElement(obstacle, element);
+      for (const entity of entitiesRef.current) {
+        const element = elementsRef.current.get(entity.id);
+        if (element) placeElement(entity, element);
       }
     };
     measure();
     window.addEventListener("resize", measure);
 
     const frame = (now: number) => {
-      if (crashedRef.current) return;
-      const delta = Math.min((now - lastTime) / 1000, 0.04);
+      if (crashedRef.current || pausedRef.current) return;
+      const run = runRef.current;
+      const delta = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
       lastTime = now;
-      elapsed += delta;
-      // تسارع تدريجي: تزيد السرعة وتكثر العوائق مع الوقت حتى حدّ أقصى
-      const ramp = 1 + Math.min(elapsed / RAMP_SECONDS, 1) * RAMP_MAX;
-      const travel = config.travel * ramp;
+      run.elapsed += delta;
 
-      roadShift = (roadShift + delta * travel * 7) % 88;
-      roadRef.current?.style.setProperty("--road-shift", `${roadShift}px`);
+      for (const kind of POWER_KINDS) {
+        if (run.powers[kind] > 0) run.powers[kind] = Math.max(0, run.powers[kind] - (kind === "shield" ? 0 : delta));
+      }
+      if (run.invulnerable > 0) run.invulnerable -= delta;
 
-      scoreRef.current += delta * 10 * ramp;
-      spawnRef.current -= delta;
+      const ramp = 1 + Math.min(run.elapsed / RAMP_SECONDS, 1) * RAMP_MAX;
+      const nitro = run.powers.nitro > 0;
+      const slow = run.powers.slowmo > 0;
+      const speedFactor = (nitro ? 1.75 : 1) * (slow ? 0.55 : 1);
+      const travel = config.travel * ramp * speedFactor;
 
-      // تحريك العوائق مباشرة عبر transform بدون إعادة رسم React في كل إطار
-      const list = obstaclesRef.current;
+      run.roadShift = (run.roadShift + delta * travel * 7) % 88;
+      roadRef.current?.style.setProperty("--road-shift", `${run.roadShift}px`);
+
+      run.distance += travel * delta * 0.8;
+      run.score += delta * 10 * ramp * config.reward * (nitro ? 2 : 1);
+      run.spawn -= delta * (slow ? 0.6 : 1) * (nitro ? 1.4 : 1);
+
+      const list = entitiesRef.current;
       let structureChanged = false;
-      for (const obstacle of list) obstacle.y += travel * delta;
+      for (const entity of list) entity.y += travel * delta;
 
-      if (spawnRef.current <= 0) {
+      if (run.spawn <= 0) {
         const lanes: Lane[] = [0, 1, 2];
         for (let index = lanes.length - 1; index > 0; index -= 1) {
           const randomIndex = Math.floor(Math.random() * (index + 1));
           [lanes[index], lanes[randomIndex]] = [lanes[randomIndex], lanes[index]];
         }
-        const count = Math.random() < Math.min(config.doubleChance * ramp, 0.6) ? 2 : 1;
-        const row = nextRowRef.current++;
-        lanes.slice(0, count).forEach((obstacleLane, index) => {
+        const count = Math.random() < Math.min(config.doubleChance * ramp, 0.62) ? 2 : 1;
+        const row = run.nextRow++;
+        lanes.slice(0, count).forEach((carLane, index) => {
           list.push({
             id: nextIdRef.current++,
             row,
-            lane: obstacleLane,
+            lane: carLane,
             y: -18 - index * 0.8,
             color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)],
             kind: Math.random() < 0.22 ? "van" : "car",
           });
         });
-        // نجمة في مسار حرّ أحيانًا: مكافأة لمن يغامر بتبديل المسار
-        if (Math.random() < 0.55) {
-          list.push({
-            id: nextIdRef.current++,
-            row: -1,
-            lane: lanes[count],
-            y: -30,
-            color: "#ffd23f",
-            kind: "coin",
-          });
+        const freeLanes = lanes.slice(count);
+        const hasPowerOnRoad = list.some((e) => e.kind === "power");
+        const anyPowerActive = POWER_KINDS.some((k) => run.powers[k] > 0);
+        if (!hasPowerOnRoad && !anyPowerActive && run.elapsed > 6 && Math.random() < 0.16) {
+          const power = POWER_KINDS[Math.floor(Math.random() * POWER_KINDS.length)];
+          list.push({ id: nextIdRef.current++, row: -1, lane: freeLanes[0], y: -34, color: POWERS[power].color, kind: "power", power });
+        } else if (Math.random() < 0.6) {
+          // سلسلة نجوم أحيانًا
+          const trail = Math.random() < 0.35 ? 3 : 1;
+          for (let i = 0; i < trail; i += 1) {
+            list.push({ id: nextIdRef.current++, row: -1, lane: freeLanes[0], y: -30 - i * 10, color: "#ffd23f", kind: "coin" });
+          }
         }
         structureChanged = true;
-        spawnRef.current = (config.spawn / ramp) * (0.9 + Math.random() * 0.22);
+        run.spawn = (config.spawn / ramp) * (0.9 + Math.random() * 0.22);
       }
 
-      for (const obstacle of list) {
-        const hitting = obstacle.lane === laneRef.current && obstacle.y > HIT_ZONE.from && obstacle.y < HIT_ZONE.to;
-        if (obstacle.kind === "coin") {
+      const playerLane = laneRef.current;
+      const playerX = (playerLane + 0.5) * 33.333;
+      for (const entity of list) {
+        if (entity.y > 500) continue;
+        const inZone = entity.y > HIT_ZONE.from && entity.y < HIT_ZONE.to;
+        const hitting = entity.lane === playerLane && inZone;
+
+        if (entity.kind === "coin") {
+          if (run.powers.magnet > 0 && entity.y > 18 && entity.y < HIT_ZONE.to && entity.lane !== playerLane) {
+            entity.lane = playerLane;
+            structureChanged = true;
+          }
           if (hitting) {
-            obstacle.y = 999; // يُزال في التصفية
-            starsRef.current += 1;
-            scoreRef.current += COIN_POINTS;
-            setStars(starsRef.current);
-            playTone(880, 0.09, 0.05, "triangle");
+            entity.y = 999;
+            run.stars += 1;
+            run.score += COIN_POINTS;
+            setRunStars(run.stars);
+            audio.star();
+            addFx([{ x: playerX, y: 74, type: "burst", color: "#ffd23f" }, { x: playerX, y: 64, type: "text", text: `+${COIN_POINTS}` }]);
             structureChanged = true;
           }
           continue;
         }
+
+        if (entity.kind === "power") {
+          if (hitting && entity.power) {
+            const power = entity.power;
+            entity.y = 999;
+            run.powers[power] = POWERS[power].duration;
+            run.powersTaken += 1;
+            if (power === "nitro") audio.nitro(); else audio.power();
+            addFx([{ x: playerX, y: 78, type: "ring", color: POWERS[power].color }, { x: playerX, y: 62, type: "text", text: `${POWERS[power].icon} ${POWERS[power].name}` }]);
+            structureChanged = true;
+          }
+          continue;
+        }
+
+        // سيارات
         if (hitting) {
+          if (nitro) {
+            entity.y = 999;
+            run.score += 10;
+            audio.shieldBreak();
+            addFx([{ x: playerX, y: 70, type: "spark", color: "#ff8b42" }, { x: playerX, y: 60, type: "text", text: "💥 +10" }]);
+            structureChanged = true;
+            continue;
+          }
+          if (run.invulnerable > 0) continue;
+          if (run.powers.shield > 0) {
+            run.powers.shield = 0;
+            run.invulnerable = 0.8;
+            entity.y = 999;
+            audio.shieldBreak();
+            setShake((s) => s + 1);
+            addFx([{ x: playerX, y: 72, type: "spark", color: "#4fc3f7" }, { x: playerX, y: 60, type: "text", text: "🛡️ نجوت!" }]);
+            structureChanged = true;
+            continue;
+          }
           for (const item of list) {
             const element = elementsRef.current.get(item.id);
             if (element) placeElement(item, element);
           }
-          finishGame(scoreRef.current);
+          addFx([{ x: playerX, y: 76, type: "spark", color: "#ff5a3c" }]);
+          finishGame();
           return;
         }
-        if (obstacle.y > 92 && !passedRowsRef.current.has(obstacle.row)) {
-          passedRowsRef.current.add(obstacle.row);
-          scoreRef.current += 8;
-          playTone(610, 0.06, 0.025);
+
+        // مرور قريب: بدّلت المسار قبل لحظات والسيارة دخلت مسارك القديم
+        if (inZone && !run.nearChecked.has(entity.id)) {
+          run.nearChecked.add(entity.id);
+          const change = run.lastLaneChange;
+          if (entity.lane === change.from && run.elapsed - change.at < NEAR_MISS_WINDOW) {
+            run.nearMisses += 1;
+            run.score += 5;
+            audio.nearMiss();
+            addFx([{ x: (entity.lane + 0.5) * 33.333, y: 66, type: "text", text: "قريب! +5", color: "#ffffff" }]);
+          }
+        }
+
+        if (entity.y > 92 && !run.passed.has(entity.row)) {
+          run.passed.add(entity.row);
+          run.score += 8;
+          audio.pass();
         }
       }
 
-      for (const obstacle of list) {
-        const element = elementsRef.current.get(obstacle.id);
-        if (element) placeElement(obstacle, element);
+      for (const entity of list) {
+        const element = elementsRef.current.get(entity.id);
+        if (element) placeElement(entity, element);
       }
 
-      if (list.some((obstacle) => obstacle.y >= 119)) {
-        obstaclesRef.current = list.filter((obstacle) => obstacle.y < 119);
+      if (list.some((entity) => entity.y >= 119)) {
+        entitiesRef.current = list.filter((entity) => entity.y < 119);
         structureChanged = true;
       }
-      if (structureChanged) setObstacles([...obstaclesRef.current]);
-      const nextScore = Math.floor(scoreRef.current);
-      if (nextScore !== shownScore) {
-        shownScore = nextScore;
-        setScore(nextScore);
+      if (structureChanged) setEntities([...entitiesRef.current]);
+
+      // تحديث واجهة HUD عشر مرات في الثانية فقط
+      run.hudTimer -= delta;
+      if (run.hudTimer <= 0) {
+        run.hudTimer = 0.1;
+        setScore(Math.floor(run.score));
+        setDistance(Math.floor(run.distance));
+        setPowerHud(POWER_KINDS.filter((k) => run.powers[k] > 0).map((k) => ({
+          kind: k,
+          ratio: k === "shield" ? 1 : run.powers[k] / POWERS[k].duration,
+          left: Math.ceil(run.powers[k]),
+        })));
+        audio.setEngineSpeed(ramp * speedFactor, nitro);
+        const nextWorld = worldIndexFor(run.distance);
+        if (nextWorld !== run.world) {
+          run.world = nextWorld;
+          setWorldIndex(nextWorld);
+          setBanner({ key: Date.now(), text: `${WORLDS[nextWorld].icon} ${WORLDS[nextWorld].name}` });
+          audio.fanfare();
+        }
       }
       frameRef.current = requestAnimationFrame(frame);
     };
@@ -549,57 +864,173 @@ export default function Home() {
       cancelAnimationFrame(frameRef.current);
       window.removeEventListener("resize", measure);
     };
-  }, [finishGame, placeElement, playTone, screen, selectedSpeed]);
+  }, [addFx, audio, finishGame, placeElement, running, selectedSpeed]);
 
   useEffect(() => () => {
     cancelAnimationFrame(frameRef.current);
     if (gameOverTimerRef.current) clearTimeout(gameOverTimerRef.current);
-    stopEngine();
-    audioRef.current?.context.close().catch(() => undefined);
-  }, [stopEngine]);
+    audio.close();
+  }, [audio]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const timer = setTimeout(() => setBanner(null), 2200);
+    return () => clearTimeout(timer);
+  }, [banner]);
 
   const toggleSound = async () => {
-    const nextMuted = !mutedRef.current;
-    mutedRef.current = nextMuted;
-    setMuted(nextMuted);
-    if (nextMuted) {
-      stopEngine();
-    } else if (screen === "playing" && !crashedRef.current) {
-      await ensureAudio();
-      playTone(520, 0.08, 0.05);
-      await startEngine();
+    const nextMuted = !saveRef.current.muted;
+    updateSave((draft) => ({ ...draft, muted: nextMuted }));
+    audio.setMuted(nextMuted);
+    if (!nextMuted) {
+      await audio.unlock();
+      audio.click();
     }
   };
 
   const goHome = () => {
-    stopEngine();
+    audio.stopEngine();
     crashedRef.current = false;
+    pausedRef.current = false;
+    setPaused(false);
+    setCountdown(0);
     setCrashed(false);
     setScreen("home");
   };
 
+  const buySkin = (skin: Skin) => {
+    if (saveRef.current.wallet < skin.price || saveRef.current.owned.includes(skin.id)) return;
+    audio.coinSpend();
+    updateSave((draft) => ({ ...draft, wallet: draft.wallet - skin.price, owned: [...draft.owned, skin.id], skin: skin.id }));
+  };
+
+  const selectSkin = (skin: Skin) => {
+    audio.click();
+    updateSave((draft) => ({ ...draft, skin: skin.id }));
+  };
+
+  const claimMission = (index: number) => {
+    const mission = MISSION_POOL[index];
+    const current = saveRef.current;
+    if (current.daily.claimed.includes(index) || (current.daily.progress[mission.kind] ?? 0) < mission.target) return;
+    audio.coinSpend();
+    updateSave((draft) => ({
+      ...draft,
+      wallet: draft.wallet + mission.reward,
+      daily: { ...draft.daily, claimed: [...draft.daily.claimed, index] },
+    }));
+  };
+
+  const claimable = save.daily.missions.filter((index) => {
+    const m = MISSION_POOL[index];
+    return !save.daily.claimed.includes(index) && (save.daily.progress[m.kind] ?? 0) >= m.target;
+  }).length;
+
+  const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
+  const world = WORLDS[worldIndex];
+  const nextWorld = WORLDS[worldIndex + 1];
+  const worldProgress = nextWorld ? (distance - world.from) / (nextWorld.from - world.from) : 1;
+  const shielded = powerHud.some((p) => p.kind === "shield");
+  const nitroOn = powerHud.some((p) => p.kind === "nitro");
+
   return (
     <main className={`game-shell screen-${screen}`} dir="rtl">
-      {screen === "home" && <HomeScreen onStart={() => setScreen("speed")} />}
+      {screen === "home" && (
+        <HomeScreen
+          save={save}
+          claimable={claimable}
+          onStart={() => { audio.unlock().catch(() => undefined); audio.click(); setScreen("speed"); }}
+          onGarage={() => { audio.click(); setScreen("garage"); }}
+          onMissions={() => { audio.click(); setScreen("missions"); }}
+        />
+      )}
       {screen === "speed" && (
         <SpeedScreen
           selected={selectedSpeed}
-          onSelect={setSelectedSpeed}
+          onSelect={(speed) => { audio.click(); setSelectedSpeed(speed); }}
           onPlay={startGame}
           onBack={() => setScreen("home")}
         />
       )}
+      {screen === "garage" && <GarageScreen save={save} onBuy={buySkin} onSelect={selectSkin} onBack={() => setScreen("home")} />}
+      {screen === "missions" && <MissionsScreen save={save} onClaim={claimMission} onBack={() => setScreen("home")} />}
       {screen === "playing" && (
-        <section className="screen play-screen" aria-label="طريق لعبة أبو علياء">
+        <section
+          className={`screen play-screen world-${world.id} ${paused || countdown > 0 ? "is-paused" : ""}`}
+          aria-label="طريق لعبة أبو علياء"
+          data-world={world.id}
+        >
           <header className="game-hud">
-            <button className="round-button sound-button" type="button" onClick={toggleSound} aria-label={muted ? "تشغيل الصوت" : "كتم الصوت"}>
-              {muted ? "🔇" : "🔊"}
+            <button
+              className="round-button pause-button"
+              type="button"
+              onClick={() => (paused ? resume() : pause())}
+              aria-label={paused ? "متابعة اللعب" : "إيقاف مؤقت"}
+              disabled={crashed}
+              data-testid="pause-button"
+            >
+              {paused ? "▶" : "⏸"}
             </button>
-            <ScorePill score={score} best={best} stars={stars} />
-            <span className="level-pill">{SPEEDS[selectedSpeed].label}</span>
+            <div className="score-pill">
+              <strong>النقاط: <span data-testid="score">{score}</span></strong>
+              <small>⭐ {runStars} · 📍 {distance} م · 🏆 {save.best}</small>
+            </div>
+            <button className="round-button sound-button" type="button" onClick={toggleSound} aria-label={save.muted ? "تشغيل الصوت" : "كتم الصوت"}>
+              {save.muted ? "🔇" : "🔊"}
+            </button>
           </header>
-          <GameRoad roadRef={roadRef} lane={lane} obstacles={obstacles} crashed={crashed} register={register} />
-          <Controls onMove={move} disabled={crashed} />
+          <div
+            className={`game-board ${crashed ? "is-crashed" : ""} ${shake % 2 ? "shake-a" : shake ? "shake-b" : ""}`}
+            data-testid="game-board"
+          >
+            <div className={`weather weather-${world.weather ?? "none"}`} aria-hidden="true" />
+            <GameRoad
+              roadRef={roadRef}
+              lane={lane}
+              entities={entities}
+              shielded={shielded}
+              nitro={nitroOn}
+              skin={skin}
+              fx={fx}
+              onFxDone={removeFx}
+              register={register}
+            />
+            <div className="world-strip" aria-label={`العالم الحالي: ${world.name}`}>
+              <span>{world.icon} {world.name}</span>
+              {nextWorld && <span className="world-next"><i style={{ width: `${Math.max(0, Math.min(1, worldProgress)) * 100}%` }} />{nextWorld.icon}</span>}
+              <span className="level-pill">{SPEEDS[selectedSpeed].label}</span>
+            </div>
+            {powerHud.length > 0 && (
+              <div className="power-hud" aria-label="القوى النشطة">
+                {powerHud.map((p) => (
+                  <span className="power-chip" key={p.kind} style={{ "--power-color": POWERS[p.kind].color } as CSSProperties} data-power={p.kind}>
+                    <b aria-hidden="true">{POWERS[p.kind].icon}</b>
+                    <span>{POWERS[p.kind].name}</span>
+                    {p.kind !== "shield" && <em>{p.left}ث</em>}
+                    <i style={{ width: `${p.ratio * 100}%` }} />
+                  </span>
+                ))}
+              </div>
+            )}
+            {banner && <div className="world-banner" key={banner.key}>{banner.text}</div>}
+            {countdown > 0 && <div className="countdown" key={countdown} aria-live="assertive">{countdown}</div>}
+          </div>
+          <Controls onMove={move} disabled={crashed || paused} />
+          {paused && (
+            <div className="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+              <div className="pause-card">
+                <div className="pause-icon" aria-hidden="true">⏸</div>
+                <h2 id="pause-title">استراحة قصيرة</h2>
+                <p>📍 {distance} م · ⭐ {runStars} · النقاط {score}</p>
+                <button className="button primary-button" type="button" onClick={resume} data-testid="resume-button">▶ متابعة</button>
+                <button className="button secondary-button" type="button" onClick={startGame}>↻ إعادة</button>
+                <button className="button secondary-button" type="button" onClick={goHome}>🏠 القائمة</button>
+                <button className="button sound-row" type="button" onClick={toggleSound}>
+                  {save.muted ? "🔇 الصوت مغلق" : "🔊 الصوت يعمل"}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
       {screen === "gameover" && (
@@ -607,16 +1038,41 @@ export default function Home() {
           <Cloud className="gameover-cloud" />
           <div className="crash-bubble" aria-hidden="true">💥</div>
           <h2 id="crash-title">اصطدمت السيارة!</h2>
-          <p>حاول مرة أخرى</p>
+          <p>{result?.newBest ? "🎉 رقم قياسي جديد!" : "حاول مرة أخرى"}</p>
           <div className="final-score-card">
             <span>النقاط</span><strong>{score}</strong>
-            <small>⭐ النجوم: {stars}</small>
-            <small>{isNewBest ? "🎉 رقم قياسي جديد!" : `أفضل نتيجة: ${best}`}</small>
+            <div className="final-stats">
+              <small>⭐ {result?.stars ?? 0} نجمة</small>
+              <small>📍 {result?.distance ?? 0} م</small>
+              <small>{WORLDS[result?.world ?? 0].icon} {WORLDS[result?.world ?? 0].name}</small>
+            </div>
+            <small>🏆 أفضل نتيجة: {save.best} · رصيدك ⭐ {save.wallet}</small>
           </div>
+          {result && result.completed.length > 0 && (
+            <div className="completed-missions">
+              {result.completed.map((label) => <span key={label}>✅ {label}</span>)}
+            </div>
+          )}
           <button className="button primary-button" type="button" onClick={startGame}>إعادة اللعب <span aria-hidden="true">↻</span></button>
-          <button className="button secondary-button" type="button" onClick={goHome}>القائمة الرئيسية</button>
+          <div className="home-actions">
+            <button className="button menu-tile" type="button" onClick={() => setScreen("garage")}>🚗 الكراج</button>
+            <button className="button menu-tile" type="button" onClick={goHome}>🏠 القائمة</button>
+          </div>
         </section>
       )}
     </main>
   );
+}
+
+function loadSaveFallback(): SaveData {
+  return {
+    best: 0,
+    wallet: 0,
+    owned: [SKINS[0].id],
+    skin: SKINS[0].id,
+    muted: false,
+    bestDistance: 0,
+    totalStars: 0,
+    daily: { day: "", missions: [], progress: {}, claimed: [] },
+  };
 }
