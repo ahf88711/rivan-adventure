@@ -31,7 +31,49 @@ export type GameEvent =
   | { type: "move" }
   | { type: "slide" }
   | { type: "smash"; points: number }
-  | { type: "pass" };
+  | { type: "pass" }
+  | { type: "jump" }
+  | { type: "stunt"; points: number; count: number }
+  | { type: "land"; perfect: boolean; points: number }
+  | { type: "fuelPickup" }
+  | { type: "lowFuel" }
+  | { type: "outOfFuel" }
+  | { type: "boostReady" }
+  | { type: "boostStart" }
+  | { type: "bossWarn"; kind: BossKind }
+  | { type: "bossStart"; kind: BossKind }
+  | { type: "bossEnd"; kind: BossKind; survived: boolean; stars: number }
+  | { type: "crateWarn"; lane: Lane }
+  | { type: "crateDrop"; lane: Lane }
+  | { type: "truckShift"; pair: 0 | 1 };
+
+export type BossKind = "police" | "truck";
+export type EndReason = "crash" | "fuel" | "boss";
+
+export type BossState = {
+  kind: BossKind;
+  phase: "warn" | "on";
+  time: number;
+  /** موضع سيارة الشرطة الكسري ومسارها الذي تتبعه بتأخير. */
+  policeX: number;
+  policeTrail: Array<{ at: number; lane: Lane }>;
+  camp: number;
+  /** زوج المسارات الذي تغطيه الشاحنة (0 = 0-1، 1 = 1-2). */
+  pair: 0 | 1;
+  truckX: number;
+  shiftTimer: number;
+  shiftWarn: number;
+  dropTimer: number;
+  pendingDrops: Array<{ lane: Lane; t: number }>;
+};
+
+export const BOSS_DURATION = 20;
+export const BOSS_FIRST = 45;
+export const AIR_TIME = 1.1;
+export const BOOST_TIME = 3;
+export const FUEL_MAX = 100;
+const FUEL_DRAIN = 1.6;
+const LOW_FUEL = 25;
 
 export type StepInput = { move?: -1 | 0 | 1 };
 
@@ -75,6 +117,30 @@ export type RunState = {
   weatherTimer: number;
   weatherLeft: number;
   weatherRolled: boolean;
+  /** زمن الطيران المتبقي بعد المنحدر. */
+  air: number;
+  airTotal: number;
+  jumpStunts: number;
+  lastInputAt: number;
+  jumps: number;
+  stunts: number;
+  perfectLandings: number;
+  fuel: number;
+  fuelPickups: number;
+  lowFuelBeep: number;
+  coast: number;
+  boost: number;
+  boostTime: number;
+  boostsUsed: number;
+  boostAnnounced: boolean;
+  boss: BossState | null;
+  bossTimer: number;
+  nextBoss: BossKind;
+  bossesSurvived: number;
+  rampTimer: number;
+  endReason: EndReason | null;
+  pendingStunt: boolean;
+  pendingBoost: boolean;
 };
 
 export function comboMultiplier(combo: number) {
@@ -127,6 +193,29 @@ export function createRun(options: { speed?: Speed; lane?: Lane } = {}): RunStat
     weatherTimer: 30,
     weatherLeft: 0,
     weatherRolled: false,
+    air: 0,
+    airTotal: 0,
+    jumpStunts: 0,
+    lastInputAt: -10,
+    jumps: 0,
+    stunts: 0,
+    perfectLandings: 0,
+    fuel: FUEL_MAX,
+    fuelPickups: 0,
+    lowFuelBeep: 0,
+    coast: 0,
+    boost: 0,
+    boostTime: 0,
+    boostsUsed: 0,
+    boostAnnounced: false,
+    boss: null,
+    bossTimer: BOSS_FIRST,
+    nextBoss: "police",
+    bossesSurvived: 0,
+    rampTimer: 14,
+    endReason: null,
+    pendingStunt: false,
+    pendingBoost: false,
   };
 }
 
@@ -147,8 +236,19 @@ function applyMove(state: RunState, dir: -1 | 1) {
 }
 
 /** طلب تبديل مسار. الجليد يؤجّل الحركة، وبقعة الزيت تقفل الإدخال. */
-export function requestMove(state: RunState, dir: -1 | 1): "moved" | "blocked" | "queued" | "ignored" {
+export function requestMove(state: RunState, dir: -1 | 1): "moved" | "blocked" | "queued" | "ignored" | "stunt" {
   if (state.crashed || state.inputLock > 0) return "ignored";
+  state.lastInputAt = state.elapsed;
+  if (state.air > 0) {
+    // في الهواء: كل ضغطة لفّة بهلوانية (حتى 3) والسيارة تنتقل مسارًا إن أمكن
+    applyMove(state, dir);
+    if (state.jumpStunts < 3) {
+      state.jumpStunts += 1;
+      state.stunts += 1;
+      state.pendingStunt = true;
+    }
+    return "stunt";
+  }
   if (state.onIce) {
     state.pendingMove = { dir, t: 0.18 };
     return "queued";
@@ -162,7 +262,10 @@ function gainCombo(state: RunState, amount: number, events: GameEvent[]) {
   state.comboTime = 4;
   if (state.combo > state.bestCombo) state.bestCombo = state.combo;
   const after = comboMultiplier(state.combo);
-  if (after > before) events.push({ type: "combo", level: after });
+  if (after > before) {
+    events.push({ type: "combo", level: after });
+    addBoost(state, 8, events);
+  }
 }
 
 function resetCombo(state: RunState) {
@@ -342,7 +445,7 @@ function slideDir(lane: Lane, rng: () => number): -1 | 1 {
 function hitHazard(state: RunState, entity: Entity, rng: () => number, events: GameEvent[]) {
   const kind = entity.hazard;
   if (!kind) return;
-  if (state.powers.nitro > 0) {
+  if (isSmashing(state)) {
     entity.touched = true;
     entity.y = 999;
     return;
@@ -373,6 +476,156 @@ function hitHazard(state: RunState, entity: Entity, rng: () => number, events: G
   }
   state.splash = 0.5;
   events.push({ type: "hazard", kind: "puddle" });
+}
+
+/** تفعيل التعزيز عند امتلاء العداد. */
+export function requestBoost(state: RunState) {
+  if (state.crashed || state.boost < 100 || state.boostTime > 0) return false;
+  state.boost = 0;
+  state.boostTime = BOOST_TIME;
+  state.boostsUsed += 1;
+  state.boostAnnounced = false;
+  state.pendingBoost = true;
+  return true;
+}
+
+function addBoost(state: RunState, amount: number, events: GameEvent[]) {
+  if (state.boostTime > 0) return;
+  state.boost = Math.min(100, state.boost + amount);
+  if (state.boost >= 100 && !state.boostAnnounced) {
+    state.boostAnnounced = true;
+    events.push({ type: "boostReady" });
+  }
+}
+
+export function isSmashing(state: RunState) {
+  return state.powers.nitro > 0 || state.boostTime > 0;
+}
+
+export function startBoss(state: RunState, kind: BossKind, warn = 2) {
+  state.boss = {
+    kind,
+    phase: warn > 0 ? "warn" : "on",
+    time: warn > 0 ? warn : BOSS_DURATION,
+    policeX: state.lane,
+    policeTrail: [],
+    camp: 0,
+    pair: state.lane >= 1 ? 1 : 0,
+    truckX: state.lane >= 1 ? 1.5 : 0.5,
+    shiftTimer: 3,
+    shiftWarn: 0,
+    dropTimer: 1.2,
+    pendingDrops: [],
+  };
+}
+
+export function spawnEntity(state: RunState, kind: "ramp" | "fuel" | "barrier" | "crate", lane: Lane, y = 20) {
+  const entity: Entity = { id: state.nextId++, row: -3, lane, x: lane, y, color: "#555", kind };
+  state.entities.push(entity);
+  return entity;
+}
+
+function rowBlocked(state: RunState, lane: Lane, yFrom: number, yTo: number) {
+  const lanes = new Set<Lane>([lane]);
+  for (const other of state.entities) {
+    if (other.y < yFrom || other.y > yTo) continue;
+    if (isVehicle(other) || other.kind === "barrier" || other.kind === "crate") lanes.add(occupiedLane(other));
+  }
+  return lanes.size >= 3;
+}
+
+function updateBoss(state: RunState, sim: number, rng: () => number, events: GameEvent[]) {
+  const boss = state.boss;
+  if (!boss) {
+    state.bossTimer -= sim;
+    if (state.bossTimer <= 0) {
+      startBoss(state, state.nextBoss);
+      state.nextBoss = state.nextBoss === "police" ? "truck" : "police";
+      events.push({ type: "bossWarn", kind: state.boss!.kind });
+    }
+    return;
+  }
+  boss.time -= sim;
+  if (boss.phase === "warn") {
+    if (boss.time <= 0) {
+      boss.phase = "on";
+      boss.time = BOSS_DURATION;
+      events.push({ type: "bossStart", kind: boss.kind });
+    }
+    return;
+  }
+  if (boss.time <= 0) {
+    const stars = boss.kind === "police" ? 25 : 30;
+    state.stars += stars;
+    state.score += 500 * comboMultiplier(state.combo);
+    state.bossesSurvived += 1;
+    state.boss = null;
+    state.bossTimer = 70 + rng() * 20;
+    events.push({ type: "bossEnd", kind: boss.kind, survived: true, stars });
+    return;
+  }
+
+  if (boss.kind === "police") {
+    // الشرطة تتبع مسارك بتأخير 0.6 ثانية
+    boss.policeTrail.push({ at: state.elapsed, lane: state.lane });
+    while (boss.policeTrail.length > 1 && state.elapsed - boss.policeTrail[1].at >= 0.6) boss.policeTrail.shift();
+    const target = boss.policeTrail[0]?.lane ?? state.lane;
+    boss.policeX += (target - boss.policeX) * Math.min(1, sim * 6);
+    if (Math.round(boss.policeX) === state.lane && Math.abs(boss.policeX - state.lane) < 0.3) boss.camp += sim;
+    else boss.camp = 0;
+    if (boss.camp > 2.5) {
+      boss.camp = 0;
+      if (isSmashing(state) || state.air > 0) return;
+      if (state.powers.shield > 0) {
+        state.powers.shield = 0;
+        state.invulnerable = 0.8;
+        resetCombo(state);
+        events.push({ type: "hazard", kind: "shield" });
+        return;
+      }
+      state.crashed = true;
+      state.endReason = "boss";
+      events.push({ type: "crash" });
+    }
+    return;
+  }
+
+  // الشاحنة العملاقة: تتنقل بين زوجي المسارات وتسقط صناديق
+  if (boss.shiftWarn > 0) {
+    boss.shiftWarn -= sim;
+    if (boss.shiftWarn <= 0) {
+      boss.pair = boss.pair === 0 ? 1 : 0;
+      events.push({ type: "truckShift", pair: boss.pair });
+    }
+  } else {
+    boss.shiftTimer -= sim;
+    if (boss.shiftTimer <= 0) {
+      boss.shiftTimer = 3;
+      boss.shiftWarn = 0.6;
+    }
+  }
+  const targetX = boss.pair === 0 ? 0.5 : 1.5;
+  boss.truckX += (targetX - boss.truckX) * Math.min(1, sim * 4);
+
+  boss.dropTimer -= sim;
+  if (boss.dropTimer <= 0) {
+    boss.dropTimer = 1.05 + rng() * 0.35;
+    const lane = (boss.pair + (rng() < 0.5 ? 0 : 1)) as Lane;
+    boss.pendingDrops.push({ lane, t: 0.6 });
+    events.push({ type: "crateWarn", lane });
+  }
+  for (const drop of boss.pendingDrops) {
+    drop.t -= sim;
+    if (drop.t <= 0) {
+      if (!rowBlocked(state, drop.lane, 0, 30)) {
+        const crate = spawnEntity(state, "crate", drop.lane, 14);
+        crate.row = state.nextRow++;
+        events.push({ type: "crateDrop", lane: drop.lane });
+        events.push({ type: "structure" });
+      }
+    }
+  }
+  boss.pendingDrops = boss.pendingDrops.filter((drop) => drop.t > 0);
 }
 
 export function step(state: RunState, dt: number, input: StepInput, rng: () => number): GameEvent[] {
@@ -415,11 +668,66 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
     }
   }
 
+  if (state.pendingStunt) {
+    state.pendingStunt = false;
+    const points = 25 * comboMultiplier(state.combo);
+    state.score += points;
+    addBoost(state, 10, events);
+    events.push({ type: "stunt", points, count: state.jumpStunts });
+  }
+  if (state.pendingBoost) {
+    state.pendingBoost = false;
+    events.push({ type: "boostStart" });
+  }
+
+  // الطيران فوق المنحدر
+  if (state.air > 0) {
+    state.air = Math.max(0, state.air - sim);
+    if (state.air <= 0) {
+      const perfect = state.elapsed - state.lastInputAt > 0.2;
+      let points = 0;
+      if (perfect) {
+        points = 30 * comboMultiplier(state.combo);
+        state.score += points;
+        state.perfectLandings += 1;
+      }
+      events.push({ type: "land", perfect, points });
+    }
+  }
+
+  if (state.boostTime > 0) state.boostTime = Math.max(0, state.boostTime - sim);
+
+  // الوقود
+  const tierDrain = state.speed === "light" ? 0.9 : state.speed === "fast" ? 1.15 : 1;
+  if (state.coast <= 0) {
+    state.fuel = Math.max(0, state.fuel - sim * FUEL_DRAIN * tierDrain * (state.powers.slowmo > 0 ? 0.6 : 1));
+    if (state.fuel < LOW_FUEL && state.fuel > 0) {
+      state.lowFuelBeep -= sim;
+      if (state.lowFuelBeep <= 0) {
+        state.lowFuelBeep = 2;
+        events.push({ type: "lowFuel" });
+      }
+    }
+    if (state.fuel <= 0) {
+      state.coast = 1.5;
+      events.push({ type: "outOfFuel" });
+    }
+  } else {
+    state.coast -= sim;
+    if (state.coast <= 0) {
+      state.crashed = true;
+      state.endReason = "fuel";
+      events.push({ type: "crash" });
+      return events;
+    }
+  }
+
   const config = SPEEDS[state.speed];
   const ramp = 1 + Math.min(state.elapsed / RAMP_SECONDS, 1) * RAMP_MAX;
-  const nitro = state.powers.nitro > 0;
+  const nitro = state.powers.nitro > 0 || state.boostTime > 0;
   const slow = state.powers.slowmo > 0;
-  const speedFactor = (nitro ? 1.75 : 1) * (slow ? 0.55 : 1) * (!nitro && state.hazardSlow > 0 ? 0.7 : 1);
+  const coastFactor = state.coast > 0 ? Math.max(0.05, state.coast / 1.5) : 1;
+  const speedFactor = (state.boostTime > 0 ? 1.6 : nitro ? 1.75 : 1) * (slow ? 0.55 : 1) * (!nitro && state.hazardSlow > 0 ? 0.7 : 1) * coastFactor;
   const travel = config.travel * ramp * speedFactor;
 
   state.roadShift = (state.roadShift + sim * travel * 7) % 88;
@@ -516,6 +824,21 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
         });
       }
     }
+    // منحدر أو علبة وقود أو حاجز (أثناء المطاردة) في مسار حرّ
+    const stillOpen = freeLanes.filter((lane) => !list.some((entity) => entity.row === row && entity.lane === lane));
+    if (stillOpen.length) {
+      const extraLane = stillOpen[Math.floor(rng() * stillOpen.length)];
+      const fuelOnRoad = list.some((entity) => entity.kind === "fuel");
+      const fuelChance = state.fuel < 40 ? 0.38 : 0.1;
+      if (state.distance >= 200 && state.rampTimer <= 0 && !state.boss) {
+        list.push({ id: state.nextId++, row, lane: extraLane, x: extraLane, y: -24, color: "#f5a623", kind: "ramp" });
+        state.rampTimer = 12 + rng() * 8;
+      } else if (!fuelOnRoad && rng() < fuelChance) {
+        list.push({ id: state.nextId++, row, lane: extraLane, x: extraLane, y: -40, color: "#e53935", kind: "fuel" });
+      } else if (state.boss?.kind === "police" && state.boss.phase === "on" && stillOpen.length >= 2 && rng() < 0.45) {
+        list.push({ id: state.nextId++, row, lane: extraLane, x: extraLane, y: -20, color: "#fff", kind: "barrier" });
+      }
+    }
     structure = true;
     state.spawn = (config.spawn / ramp) * (0.9 + rng() * 0.22);
   }
@@ -530,6 +853,9 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
     events.push({ type: "world", index: nextWorld });
   }
   updateWeather(state, sim, rng, events);
+  state.rampTimer -= sim;
+  updateBoss(state, sim, rng, events);
+  if (state.crashed) return events;
 
   let touchingIce = false;
   const playerLane = state.lane;
@@ -540,6 +866,32 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
       : occupiedLane(entity);
     const inZone = entity.y > HIT_FROM && entity.y < HIT_TO;
     const hitting = laneNow === playerLane && inZone;
+
+    if (entity.kind === "ramp") {
+      if (hitting && state.air <= 0) {
+        entity.touched = true;
+        state.air = AIR_TIME * (isSmashing(state) ? 1.3 : 1);
+        state.airTotal = state.air;
+        state.jumpStunts = 0;
+        state.jumps += 1;
+        events.push({ type: "jump" });
+      }
+      continue;
+    }
+
+    if (entity.kind === "fuel") {
+      if (hitting && state.air <= 0) {
+        entity.y = 999;
+        state.fuel = Math.min(FUEL_MAX, state.fuel + 35);
+        state.fuelPickups += 1;
+        if (state.coast > 0) state.coast = 0;
+        events.push({ type: "fuelPickup" });
+        structure = true;
+      }
+      continue;
+    }
+
+    if (state.air > 0 && entity.kind !== "coin") continue;
 
     if (entity.kind === "coin") {
       if (state.powers.magnet > 0 && entity.y > 18 && entity.y < HIT_TO && entity.lane !== playerLane) {
@@ -552,6 +904,7 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
         markGain(1);
         addBonus(state, COIN_POINTS);
         events.push({ type: "star", points: COIN_POINTS * comboMultiplier(state.combo) });
+        addBoost(state, 2, events);
         structure = true;
       }
       continue;
@@ -597,6 +950,7 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
         continue;
       }
       state.crashed = true;
+      state.endReason = entity.kind === "crate" ? "boss" : "crash";
       events.push({ type: "crash" });
       if (structure) events.push({ type: "structure" });
       return events;
@@ -612,6 +966,7 @@ export function step(state: RunState, dt: number, input: StepInput, rng: () => n
         state.bullet = 0.35;
         state.ease = 0;
         state.timeScale = 0.35;
+        addBoost(state, 15, events);
         events.push({ type: "nearMiss", lane: laneNow, points: 5 * comboMultiplier(state.combo) });
       }
     }

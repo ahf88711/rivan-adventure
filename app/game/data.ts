@@ -3,7 +3,7 @@
 export type Speed = "light" | "medium" | "fast";
 export type Lane = 0 | 1 | 2;
 export type PowerKind = "shield" | "magnet" | "nitro" | "slowmo";
-export type EntityKind = "car" | "van" | "truck" | "coin" | "power" | "hazard";
+export type EntityKind = "car" | "van" | "truck" | "coin" | "power" | "hazard" | "ramp" | "fuel" | "barrier" | "crate";
 export type HazardKind = "oil" | "pothole" | "ice" | "puddle";
 
 export type Entity = {
@@ -94,7 +94,7 @@ export const SKINS: Skin[] = [
   { id: "gold", name: "الذهبية الملكية", color: "#e7b416", price: 450, pattern: "checker" },
 ];
 
-export type MissionKind = "stars" | "distance" | "powers" | "world" | "runs" | "nearMiss";
+export type MissionKind = "stars" | "distance" | "powers" | "world" | "runs" | "nearMiss" | "stunts" | "bosses" | "fuel";
 
 export type MissionTemplate = {
   kind: MissionKind;
@@ -113,6 +113,9 @@ export const MISSION_POOL: MissionTemplate[] = [
   { kind: "world", target: 1, reward: 15, label: () => "اوصل إلى «صحراء الظهيرة»" },
   { kind: "runs", target: 3, reward: 15, label: (t) => `العب ${t} جولات` },
   { kind: "nearMiss", target: 10, reward: 30, label: (t) => `مرّ بجانب ${t} سيارات بفارق بسيط` },
+  { kind: "stunts", target: 5, reward: 30, label: (t) => `نفّذ ${t} لفّات في الهواء` },
+  { kind: "bosses", target: 1, reward: 40, label: () => "انجُ من مطاردة أو من الشاحنة العملاقة" },
+  { kind: "fuel", target: 4, reward: 20, label: (t) => `اجمع ${t} علب وقود` },
 ];
 
 export const CAR_COLORS = ["#ef5f62", "#4e9eea", "#8a66db", "#44b87a", "#ff8b42"];
