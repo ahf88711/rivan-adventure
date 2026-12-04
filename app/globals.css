@@ -1,3 +1,17 @@
+/* خط Cairo (رخصة OFL) مستضاف محليًا — public/fonts */
+@font-face { font-family: "Cairo"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("/fonts/arabic-600-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Cairo"; font-style: normal; font-weight: 800; font-display: swap;
+  src: url("/fonts/arabic-800-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Cairo"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("/fonts/latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Cairo"; font-style: normal; font-weight: 800; font-display: swap;
+  src: url("/fonts/latin-800-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
 :root {
   --ink: #19324d;
   --ink-soft: #315e78;
@@ -26,7 +40,7 @@ body {
 
 body {
   color: var(--ink);
-  font-family: Tahoma, Arial, sans-serif;
+  font-family: "Cairo", Tahoma, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
   user-select: none;
@@ -529,7 +543,7 @@ button:focus-visible {
   width: clamp(46px, 15vw, 66px);
   height: clamp(71px, 22vw, 98px);
   transform: translate(-50%, -50%);
-  will-change: left, top;
+  will-change: transform;
 }
 
 .road-vehicle.obstacle { z-index: 6; }
@@ -689,3 +703,24 @@ button:focus-visible {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
   .player-vehicle { transition-duration: 80ms; }
 }
+
+/* نجمة قابلة للجمع */
+.star-coin {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: clamp(34px, 11vw, 50px);
+  line-height: 1;
+  color: #ffd23f;
+  text-shadow: 0 0 0 #b7791f, 0 3px 0 #d7992c, 0 0 14px #fff6a8;
+  animation: star-pulse .7s ease-in-out infinite alternate;
+}
+
+@keyframes star-pulse {
+  from { transform: scale(.9) rotate(-8deg); }
+  to { transform: scale(1.12) rotate(8deg); }
+}
+
+.road-vehicle.coin-pickup { z-index: 5; }
+.final-score-card small { display: block; }

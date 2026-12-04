@@ -13,7 +13,7 @@ type Obstacle = {
   lane: Lane;
   y: number;
   color: string;
-  kind: "car" | "van";
+  kind: "car" | "van" | "coin";
 };
 
 const SPEEDS: Record<Speed, {
@@ -31,6 +31,10 @@ const SPEEDS: Record<Speed, {
 
 const CAR_COLORS = ["#ef5f62", "#4e9eea", "#8a66db", "#44b87a", "#ff8b42"];
 const BEST_SCORE_KEY = "rivan-adventure-best";
+const COIN_POINTS = 15;
+const RAMP_SECONDS = 120; // يصل التسارع التدريجي إلى حده الأقصى بعد دقيقتين
+const RAMP_MAX = 0.5; // +50% كحد أقصى
+const HIT_ZONE = { from: 70, to: 87 };
 
 function Vehicle({
   color,
@@ -71,8 +75,8 @@ function HomeScreen({ onStart }: { onStart: () => void }) {
       <Cloud className="cloud-two" />
       <div className="sun" aria-hidden="true" />
       <div className="eyebrow">رحلة مرِحة على الطريق</div>
-      <h1 id="game-title">مغامرة <span>ريفان</span></h1>
-      <p className="home-lead">تفادَ السيارات واجمع أكبر عدد من النقاط!</p>
+      <h1 id="game-title">لعبة <span>أبو علياء</span></h1>
+      <p className="home-lead">تفادَ السيارات، اجمع النجوم ⭐ وحطّم رقمك القياسي!</p>
       <div className="home-scene" aria-hidden="true">
         <span className="tree tree-a">♣</span>
         <span className="tree tree-b">♣</span>
@@ -85,7 +89,7 @@ function HomeScreen({ onStart }: { onStart: () => void }) {
       <button className="button primary-button" type="button" onClick={onStart}>
         <span>ابدأ</span><b aria-hidden="true">←</b>
       </button>
-      <small className="home-tip">استخدم الأزرار لتحريك سيارة ريفان</small>
+      <small className="home-tip">استخدم الأزرار لتحريك السيارة</small>
     </section>
   );
 }
@@ -136,11 +140,11 @@ function SpeedScreen({
   );
 }
 
-function ScorePill({ score, best }: { score: number; best: number }) {
+function ScorePill({ score, best, stars }: { score: number; best: number; stars: number }) {
   return (
     <div className="score-pill">
       <strong>النقاط: <span data-testid="score">{score}</span></strong>
-      <small>أفضل نتيجة: {best}</small>
+      <small>⭐ {stars} · أفضل نتيجة: {best}</small>
     </div>
   );
 }
@@ -150,11 +154,13 @@ function GameRoad({
   lane,
   obstacles,
   crashed,
+  register,
 }: {
   roadRef: React.RefObject<HTMLDivElement | null>;
   lane: Lane;
   obstacles: Obstacle[];
   crashed: boolean;
+  register: (id: number, element: HTMLDivElement | null) => void;
 }) {
   return (
     <div className={`game-board ${crashed ? "is-crashed" : ""}`} data-testid="game-board">
@@ -167,13 +173,17 @@ function GameRoad({
         <span className="lane-divider divider-two" />
         {obstacles.map((obstacle) => (
           <div
-            className="road-vehicle obstacle"
+            className={`road-vehicle obstacle ${obstacle.kind === "coin" ? "coin-pickup" : ""}`}
             data-lane={obstacle.lane}
             data-row={obstacle.row}
+            data-kind={obstacle.kind}
             key={obstacle.id}
-            style={{ left: `${(obstacle.lane + 0.5) * 33.333}%`, top: `${obstacle.y}%` }}
+            ref={(element) => register(obstacle.id, element)}
+            style={{ left: `${(obstacle.lane + 0.5) * 33.333}%`, top: 0 }}
           >
-            <Vehicle color={obstacle.color} kind={obstacle.kind} />
+            {obstacle.kind === "coin"
+              ? <span className="star-coin" aria-hidden="true">★</span>
+              : <Vehicle color={obstacle.color} kind={obstacle.kind} />}
           </div>
         ))}
         <div
@@ -232,11 +242,16 @@ export default function Home() {
   const [best, setBest] = useState(0);
   const [muted, setMuted] = useState(false);
   const [crashed, setCrashed] = useState(false);
+  const [stars, setStars] = useState(0);
+  const [isNewBest, setIsNewBest] = useState(false);
 
   const roadRef = useRef<HTMLDivElement>(null);
   const laneRef = useRef<Lane>(1);
   const obstaclesRef = useRef<Obstacle[]>([]);
   const scoreRef = useRef(0);
+  const starsRef = useRef(0);
+  const elementsRef = useRef(new Map<number, HTMLDivElement>());
+  const roadHeightRef = useRef(0);
   const mutedRef = useRef(false);
   const crashedRef = useRef(false);
   const frameRef = useRef(0);
@@ -261,6 +276,23 @@ export default function Home() {
     }
     return () => window.cancelAnimationFrame(bestFrame);
   }, []);
+
+  const placeElement = useCallback((obstacle: Obstacle, element: HTMLDivElement) => {
+    element.style.transform = `translate3d(-50%, ${(obstacle.y / 100) * roadHeightRef.current}px, 0) translateY(-50%)`;
+  }, []);
+
+  const register = useCallback((id: number, element: HTMLDivElement | null) => {
+    if (!element) {
+      elementsRef.current.delete(id);
+      return;
+    }
+    elementsRef.current.set(id, element);
+    const obstacle = obstaclesRef.current.find((item) => item.id === id);
+    if (obstacle) {
+      if (!roadHeightRef.current) roadHeightRef.current = element.parentElement?.clientHeight ?? 0;
+      placeElement(obstacle, element);
+    }
+  }, [placeElement]);
 
   const ensureAudio = useCallback(async () => {
     if (!audioRef.current) {
@@ -340,6 +372,7 @@ export default function Home() {
     const rounded = Math.floor(finalScore);
     const nextBest = Math.max(best, rounded);
     if (nextBest > best) {
+      setIsNewBest(rounded > 0);
       setBest(nextBest);
       window.localStorage.setItem(BEST_SCORE_KEY, String(nextBest));
     }
@@ -354,12 +387,15 @@ export default function Home() {
     laneRef.current = 1;
     obstaclesRef.current = [];
     scoreRef.current = 0;
+    starsRef.current = 0;
     spawnRef.current = 0.75;
     passedRowsRef.current.clear();
     crashedRef.current = false;
     setLane(1);
     setObstacles([]);
     setScore(0);
+    setStars(0);
+    setIsNewBest(false);
     setCrashed(false);
     setScreen("playing");
     await ensureAudio();
@@ -395,21 +431,39 @@ export default function Home() {
     if (screen !== "playing") return;
     const config = SPEEDS[selectedSpeed];
     let lastTime = performance.now();
+    let elapsed = 0;
     let roadShift = 0;
+    let shownScore = 0;
+
+    const measure = () => {
+      roadHeightRef.current = roadRef.current?.clientHeight ?? 0;
+      for (const obstacle of obstaclesRef.current) {
+        const element = elementsRef.current.get(obstacle.id);
+        if (element) placeElement(obstacle, element);
+      }
+    };
+    measure();
+    window.addEventListener("resize", measure);
 
     const frame = (now: number) => {
       if (crashedRef.current) return;
       const delta = Math.min((now - lastTime) / 1000, 0.04);
       lastTime = now;
-      roadShift = (roadShift + delta * config.travel * 7) % 88;
+      elapsed += delta;
+      // تسارع تدريجي: تزيد السرعة وتكثر العوائق مع الوقت حتى حدّ أقصى
+      const ramp = 1 + Math.min(elapsed / RAMP_SECONDS, 1) * RAMP_MAX;
+      const travel = config.travel * ramp;
+
+      roadShift = (roadShift + delta * travel * 7) % 88;
       roadRef.current?.style.setProperty("--road-shift", `${roadShift}px`);
 
-      scoreRef.current += delta * 10;
+      scoreRef.current += delta * 10 * ramp;
       spawnRef.current -= delta;
-      let nextObstacles = obstaclesRef.current.map((obstacle) => ({
-        ...obstacle,
-        y: obstacle.y + config.travel * delta,
-      }));
+
+      // تحريك العوائق مباشرة عبر transform بدون إعادة رسم React في كل إطار
+      const list = obstaclesRef.current;
+      let structureChanged = false;
+      for (const obstacle of list) obstacle.y += travel * delta;
 
       if (spawnRef.current <= 0) {
         const lanes: Lane[] = [0, 1, 2];
@@ -417,24 +471,51 @@ export default function Home() {
           const randomIndex = Math.floor(Math.random() * (index + 1));
           [lanes[index], lanes[randomIndex]] = [lanes[randomIndex], lanes[index]];
         }
-        const count = Math.random() < config.doubleChance ? 2 : 1;
+        const count = Math.random() < Math.min(config.doubleChance * ramp, 0.6) ? 2 : 1;
         const row = nextRowRef.current++;
-        const additions = lanes.slice(0, count).map((obstacleLane, index): Obstacle => ({
-          id: nextIdRef.current++,
-          row,
-          lane: obstacleLane,
-          y: -18 - index * 0.8,
-          color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)],
-          kind: Math.random() < 0.22 ? "van" : "car",
-        }));
-        nextObstacles = [...nextObstacles, ...additions];
-        spawnRef.current = config.spawn * (0.9 + Math.random() * 0.22);
+        lanes.slice(0, count).forEach((obstacleLane, index) => {
+          list.push({
+            id: nextIdRef.current++,
+            row,
+            lane: obstacleLane,
+            y: -18 - index * 0.8,
+            color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)],
+            kind: Math.random() < 0.22 ? "van" : "car",
+          });
+        });
+        // نجمة في مسار حرّ أحيانًا: مكافأة لمن يغامر بتبديل المسار
+        if (Math.random() < 0.55) {
+          list.push({
+            id: nextIdRef.current++,
+            row: -1,
+            lane: lanes[count],
+            y: -30,
+            color: "#ffd23f",
+            kind: "coin",
+          });
+        }
+        structureChanged = true;
+        spawnRef.current = (config.spawn / ramp) * (0.9 + Math.random() * 0.22);
       }
 
-      for (const obstacle of nextObstacles) {
-        if (obstacle.lane === laneRef.current && obstacle.y > 70 && obstacle.y < 87) {
-          obstaclesRef.current = nextObstacles;
-          setObstacles(nextObstacles);
+      for (const obstacle of list) {
+        const hitting = obstacle.lane === laneRef.current && obstacle.y > HIT_ZONE.from && obstacle.y < HIT_ZONE.to;
+        if (obstacle.kind === "coin") {
+          if (hitting) {
+            obstacle.y = 999; // يُزال في التصفية
+            starsRef.current += 1;
+            scoreRef.current += COIN_POINTS;
+            setStars(starsRef.current);
+            playTone(880, 0.09, 0.05, "triangle");
+            structureChanged = true;
+          }
+          continue;
+        }
+        if (hitting) {
+          for (const item of list) {
+            const element = elementsRef.current.get(item.id);
+            if (element) placeElement(item, element);
+          }
           finishGame(scoreRef.current);
           return;
         }
@@ -445,16 +526,30 @@ export default function Home() {
         }
       }
 
-      nextObstacles = nextObstacles.filter((obstacle) => obstacle.y < 119);
-      obstaclesRef.current = nextObstacles;
-      setObstacles(nextObstacles);
-      setScore(Math.floor(scoreRef.current));
+      for (const obstacle of list) {
+        const element = elementsRef.current.get(obstacle.id);
+        if (element) placeElement(obstacle, element);
+      }
+
+      if (list.some((obstacle) => obstacle.y >= 119)) {
+        obstaclesRef.current = list.filter((obstacle) => obstacle.y < 119);
+        structureChanged = true;
+      }
+      if (structureChanged) setObstacles([...obstaclesRef.current]);
+      const nextScore = Math.floor(scoreRef.current);
+      if (nextScore !== shownScore) {
+        shownScore = nextScore;
+        setScore(nextScore);
+      }
       frameRef.current = requestAnimationFrame(frame);
     };
 
     frameRef.current = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(frameRef.current);
-  }, [finishGame, playTone, screen, selectedSpeed]);
+    return () => {
+      cancelAnimationFrame(frameRef.current);
+      window.removeEventListener("resize", measure);
+    };
+  }, [finishGame, placeElement, playTone, screen, selectedSpeed]);
 
   useEffect(() => () => {
     cancelAnimationFrame(frameRef.current);
@@ -495,15 +590,15 @@ export default function Home() {
         />
       )}
       {screen === "playing" && (
-        <section className="screen play-screen" aria-label="طريق مغامرة ريفان">
+        <section className="screen play-screen" aria-label="طريق لعبة أبو علياء">
           <header className="game-hud">
             <button className="round-button sound-button" type="button" onClick={toggleSound} aria-label={muted ? "تشغيل الصوت" : "كتم الصوت"}>
               {muted ? "🔇" : "🔊"}
             </button>
-            <ScorePill score={score} best={best} />
+            <ScorePill score={score} best={best} stars={stars} />
             <span className="level-pill">{SPEEDS[selectedSpeed].label}</span>
           </header>
-          <GameRoad roadRef={roadRef} lane={lane} obstacles={obstacles} crashed={crashed} />
+          <GameRoad roadRef={roadRef} lane={lane} obstacles={obstacles} crashed={crashed} register={register} />
           <Controls onMove={move} disabled={crashed} />
         </section>
       )}
@@ -515,7 +610,8 @@ export default function Home() {
           <p>حاول مرة أخرى</p>
           <div className="final-score-card">
             <span>النقاط</span><strong>{score}</strong>
-            <small>أفضل نتيجة: {best}</small>
+            <small>⭐ النجوم: {stars}</small>
+            <small>{isNewBest ? "🎉 رقم قياسي جديد!" : `أفضل نتيجة: ${best}`}</small>
           </div>
           <button className="button primary-button" type="button" onClick={startGame}>إعادة اللعب <span aria-hidden="true">↻</span></button>
           <button className="button secondary-button" type="button" onClick={goHome}>القائمة الرئيسية</button>

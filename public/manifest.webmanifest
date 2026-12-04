@@ -1,7 +1,7 @@
 {
-  "name": "مغامرة ريفان",
-  "short_name": "ريفان",
-  "description": "لعبة قيادة عربية مرحة للأطفال",
+  "name": "لعبة أبو علياء",
+  "short_name": "أبو علياء",
+  "description": "لعبة قيادة عربية مرحة",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
