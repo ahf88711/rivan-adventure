@@ -1014,7 +1014,7 @@ export default function Home() {
         }
         if (truckRef.current) {
           const x = (run.boss.truckX + 0.5) / 3 * roadWidthRef.current;
-          truckRef.current.style.transform = `translate3d(${x}px, ${0.07 * roadHeightRef.current}px, 0) translate(-50%, -50%)`;
+          truckRef.current.style.transform = `translate3d(${x}px, ${0.17 * roadHeightRef.current}px, 0) translate(-50%, -50%)`;
           truckRef.current.classList.toggle("is-shifting", run.boss.shiftWarn > 0);
         }
       }
