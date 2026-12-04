@@ -1,5 +1,5 @@
 // الحفظ المحلي: المحفظة، السيارات، أفضل نتيجة، والمهام اليومية.
-import { dayKey, MISSION_POOL, pickDailyMissions, SKINS } from "./data";
+import { dayKey, MISSION_POOL, pickDailyMissions, SKINS } from "./data.ts";
 
 const KEY = "abu-alyaa-save-v1";
 const LEGACY_BEST_KEY = "rivan-adventure-best";
@@ -17,6 +17,8 @@ export type SaveData = {
   owned: string[];
   skin: string;
   muted: boolean;
+  /** اهتزاز الجهاز. غائب في الحفظ القديم فيُعامل كـ true. */
+  vibration: boolean;
   bestDistance: number;
   totalStars: number;
   daily: DailyState;
@@ -34,6 +36,7 @@ export function defaultSave(): SaveData {
     owned: [SKINS[0].id],
     skin: SKINS[0].id,
     muted: false,
+    vibration: true,
     bestDistance: 0,
     totalStars: 0,
     daily: freshDaily(),
@@ -49,6 +52,7 @@ export function loadSave(): SaveData {
       const merged: SaveData = { ...base, ...parsed, daily: parsed.daily ?? base.daily };
       if (!merged.owned.includes(SKINS[0].id)) merged.owned.unshift(SKINS[0].id);
       if (!SKINS.some((s) => s.id === merged.skin)) merged.skin = SKINS[0].id;
+      if (typeof merged.vibration !== "boolean") merged.vibration = true;
       if (merged.daily.day !== dayKey()) merged.daily = freshDaily();
       merged.daily.missions = merged.daily.missions.filter((i) => i >= 0 && i < MISSION_POOL.length);
       return merged;

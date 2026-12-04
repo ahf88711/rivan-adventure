@@ -3,7 +3,8 @@
 export type Speed = "light" | "medium" | "fast";
 export type Lane = 0 | 1 | 2;
 export type PowerKind = "shield" | "magnet" | "nitro" | "slowmo";
-export type EntityKind = "car" | "van" | "coin" | "power";
+export type EntityKind = "car" | "van" | "truck" | "coin" | "power" | "hazard";
+export type HazardKind = "oil" | "pothole" | "ice" | "puddle";
 
 export type Entity = {
   id: number;
@@ -13,8 +14,19 @@ export type Entity = {
   color: string;
   kind: EntityKind;
   power?: PowerKind;
+  hazard?: HazardKind;
   /** إزاحة أفقية بالنسب المئوية (للمغناطيس). */
   dx?: number;
+  /** موضع كسري للمسار (0..2) لحركة مبدّلي المسار. */
+  x?: number;
+  targetLane?: Lane;
+  originLane?: Lane;
+  /** زمن وميض الإشارة المتبقي قبل الانزلاق. */
+  signal?: number;
+  signalDir?: -1 | 1;
+  /** تقدم الانزلاق بين المسارات 0..1. */
+  slide?: number;
+  touched?: boolean;
 };
 
 export const SPEEDS: Record<Speed, {
