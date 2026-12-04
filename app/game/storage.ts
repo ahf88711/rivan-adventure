@@ -1,4 +1,6 @@
 // الحفظ المحلي: المحفظة، السيارات، أفضل نتيجة، والمهام اليومية.
+import { defaultStats, normalizeStats, type LifetimeStats } from "./achievements.ts";
+import { defaultUpgrades, normalizeUpgrades, type UpgradeLevels } from "./upgrades.ts";
 import { dayKey, MISSION_POOL, pickDailyMissions, SKINS } from "./data.ts";
 
 const KEY = "abu-alyaa-save-v1";
@@ -22,6 +24,12 @@ export type SaveData = {
   bestDistance: number;
   totalStars: number;
   daily: DailyState;
+  /** مستويات تطوير السيارة (غائبة في الحفظ القديم) */
+  upgrades: UpgradeLevels;
+  /** إحصاءات العمر للإنجازات */
+  stats: LifetimeStats;
+  /** معرّفات الإنجازات المفتوحة */
+  achievements: string[];
 };
 
 function freshDaily(): DailyState {
@@ -40,6 +48,9 @@ export function defaultSave(): SaveData {
     bestDistance: 0,
     totalStars: 0,
     daily: freshDaily(),
+    upgrades: defaultUpgrades(),
+    stats: defaultStats(),
+    achievements: [],
   };
 }
 
@@ -50,6 +61,9 @@ export function loadSave(): SaveData {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SaveData>;
       const merged: SaveData = { ...base, ...parsed, daily: parsed.daily ?? base.daily };
+      merged.upgrades = normalizeUpgrades(parsed.upgrades);
+      merged.stats = normalizeStats(parsed.stats);
+      merged.achievements = Array.isArray(parsed.achievements) ? parsed.achievements.filter((x) => typeof x === "string") : [];
       if (!merged.owned.includes(SKINS[0].id)) merged.owned.unshift(SKINS[0].id);
       if (!SKINS.some((s) => s.id === merged.skin)) merged.skin = SKINS[0].id;
       if (typeof merged.vibration !== "boolean") merged.vibration = true;

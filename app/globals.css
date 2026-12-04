@@ -1654,3 +1654,32 @@ div.boss-truck.is-shifting .boss-truck-body { animation: blink .2s steps(2) infi
 /* أثناء الشاحنة ينزل شريط الزعيم للأسفل حتى لا يغطي الشاحنة */
 .boss-bar.bar-truck { top: auto; bottom: 6px; left: auto; right: 10px; width: min(54%, 220px); transform: none; animation: none; }
 .boss-bar.bar-truck.phase-warn { animation: blink .4s steps(2) infinite; }
+
+/* التطوير والإنجازات (الجزء 3) */
+.upgrades-panel { width: 100%; margin-top: 14px; }
+.upgrades-panel h3 { margin: 0 0 8px; font-size: 1.05rem; }
+.upgrade-list, .achievement-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; width: 100%; }
+.upgrade-card, .achievement-card {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 64px;
+  border: 3px solid #fff; border-radius: 16px; background: #ffffffd9; box-shadow: 0 4px 0 #0002;
+}
+.upgrade-icon, .achievement-icon { font-size: 1.7rem; flex: none; }
+.upgrade-copy, .achievement-copy { display: grid; gap: 3px; flex: 1; min-width: 0; text-align: right; }
+.upgrade-copy small, .achievement-copy small { color: #56606b; font-size: .74rem; }
+.upgrade-pips { display: flex; gap: 4px; }
+.upgrade-pips i { width: 18px; height: 8px; border-radius: 4px; background: #cfd6dd; }
+.upgrade-pips i.on { background: linear-gradient(90deg, #ffb703, #ff7a2f); }
+.achievements-screen { overflow-y: auto; padding-bottom: 24px; }
+.achievement-card.is-locked { filter: grayscale(1); opacity: .75; }
+.achievement-card.is-open { border-color: #ffd23f; }
+.achievement-toast {
+  position: fixed; z-index: 60; top: calc(10px + env(safe-area-inset-top)); left: 50%;
+  display: flex; align-items: center; gap: 10px; padding: 10px 16px; max-width: 92vw;
+  border: 3px solid #fff; border-radius: 16px; background: linear-gradient(90deg, #ff9f1c, #ffbf3c); color: #3b2300;
+  box-shadow: 0 8px 0 #0003; transform: translateX(-50%); animation: toast-in .4s ease both, toast-out .4s ease 2.8s both;
+}
+.achievement-toast span { font-size: 1.8rem; }
+.achievement-toast div { display: grid; text-align: right; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -40px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes toast-out { to { opacity: 0; transform: translate(-50%, -40px); } }
+@media (prefers-reduced-motion: reduce) { .achievement-toast { animation: none; } }
