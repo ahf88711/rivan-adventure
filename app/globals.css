@@ -1273,3 +1273,137 @@ button:focus-visible {
   .home-actions { margin-top: 8px; }
   .menu-tile { min-height: 46px; }
 }
+
+/* ============ التحديث الضخم — الجزء 1 ============ */
+
+/* الشاحنة البطيئة */
+.road-vehicle.kind-truck { width: clamp(52px, 17vw, 72px); height: clamp(110px, 34vw, 150px); }
+.vehicle-body.truck { border-radius: 12px 12px 8px 8px; }
+.vehicle-body.truck .car-window { height: 16%; }
+.cargo-stripes {
+  position: absolute;
+  z-index: 1;
+  top: 34%;
+  right: 8%;
+  bottom: 22%;
+  left: 8%;
+  border-radius: 6px;
+  background: repeating-linear-gradient(180deg, #ffffff40 0 8px, #00000022 8px 16px), #f4f1ea;
+  box-shadow: inset 0 0 0 3px #00000022;
+}
+
+/* إشارة الانعطاف */
+.turn-signal {
+  position: absolute;
+  z-index: 3;
+  top: 8%;
+  width: 22%;
+  aspect-ratio: 1;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #ffb300;
+  box-shadow: 0 0 12px 4px #ffb300;
+  animation: blink .3s steps(2, start) infinite;
+}
+.sig-left { left: -10%; }
+.sig-right { right: -10%; }
+@keyframes blink { to { visibility: hidden; } }
+
+/* العوائق على الطريق */
+.road-vehicle.kind-hazard { z-index: 3; width: clamp(54px, 17vw, 76px); height: clamp(40px, 12vw, 54px); }
+.hazard { position: absolute; inset: 0; display: block; border-radius: 50%; }
+.hazard-oil {
+  background:
+    radial-gradient(ellipse at 35% 35%, #8a6bd9aa, transparent 35%),
+    radial-gradient(ellipse at 65% 60%, #4fc3f788, transparent 35%),
+    radial-gradient(ellipse, #15131c 0 62%, #15131c00 72%);
+  filter: drop-shadow(0 0 4px #000a);
+  animation: oil-shine 2.2s linear infinite;
+}
+@keyframes oil-shine { from { filter: hue-rotate(0deg) drop-shadow(0 0 4px #000a); } to { filter: hue-rotate(360deg) drop-shadow(0 0 4px #000a); } }
+.hazard-pothole {
+  inset: 10% 8%;
+  background: radial-gradient(ellipse at 50% 60%, #120d0a 0 45%, #3b2e25 55%, #6b5a4c 68%, transparent 72%);
+  box-shadow: inset 0 4px 6px #000c;
+}
+.hazard-ice {
+  inset: -10% -6%;
+  border-radius: 40%;
+  background: linear-gradient(135deg, #e9fbffcc, #8fd6ffaa 45%, #d4f4ff99 55%, #6cc4f0aa);
+  box-shadow: 0 0 14px #bff0ff, inset 0 0 0 2px #ffffffaa;
+}
+.hazard-ice::after { content: ""; position: absolute; top: 20%; left: 18%; width: 30%; height: 14%; border-radius: 99px; background: #fff; transform: rotate(-20deg); opacity: .8; }
+.hazard-puddle {
+  background: radial-gradient(ellipse, #5aa9e6cc 0 55%, #5aa9e666 66%, transparent 72%);
+  animation: ripple 1.2s ease-in-out infinite alternate;
+}
+@keyframes ripple { from { transform: scale(.94); box-shadow: 0 0 0 0 #cfe9ff66; } to { transform: scale(1.04); box-shadow: 0 0 0 6px #cfe9ff00; } }
+
+/* حركة سيارة اللاعب على الزيت والجليد */
+.player-anim { width: 100%; height: 100%; }
+.player-anim.is-spinning { animation: spin-out .65s cubic-bezier(.3, .7, .4, 1) both; }
+.player-anim.is-wobbling { animation: wobble .3s ease-in-out infinite alternate; }
+@keyframes spin-out { from { transform: rotate(0); } 70% { transform: rotate(400deg); } to { transform: rotate(360deg); } }
+@keyframes wobble { from { transform: rotate(-6deg) translateX(-3px); } to { transform: rotate(6deg) translateX(3px); } }
+
+/* الرؤية: عاصفة رملية وضباب */
+.visibility-veil {
+  position: absolute;
+  z-index: 13;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .3s linear;
+}
+.veil-sandstorm {
+  background:
+    radial-gradient(circle, #f2d39a 0 1.5px, transparent 2.5px) 0 0 / 40px 30px,
+    linear-gradient(180deg, #d9a65cf2 0 42%, #e3b36ecc 55%, #e3b36e00 70%);
+  animation: sand 1.1s linear infinite;
+}
+.veil-fog { background: linear-gradient(180deg, #e3ecf2f5 0 40%, #dfe8eecc 55%, #dfe8ee00 70%); }
+.splash-veil {
+  position: absolute;
+  z-index: 13;
+  inset: 45% 0 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 30% 70%, #cfe9ffbb 0 8%, transparent 9%), radial-gradient(circle at 70% 60%, #cfe9ffaa 0 10%, transparent 11%), linear-gradient(180deg, transparent, #bfe1ffaa);
+  animation: fade-in .15s ease both;
+}
+
+/* الزمن البطيء عند المرور القريب */
+.slowmo-vignette {
+  position: absolute;
+  z-index: 14;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 70%, transparent 45%, #0b1d2e99 100%);
+  backdrop-filter: saturate(.55);
+  -webkit-backdrop-filter: saturate(.55);
+  animation: fade-in .12s ease both;
+}
+
+/* شارة الكومبو */
+.combo-badge {
+  position: absolute;
+  z-index: 16;
+  top: 40px;
+  left: 8px;
+  min-width: 76px;
+  display: grid;
+  justify-items: center;
+  padding: 4px 10px 7px;
+  overflow: hidden;
+  border: 3px solid #fff;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(180deg, #ff8a3d, #e2462f);
+  box-shadow: 0 4px 0 #a8321f, 0 0 18px #ff8a3d88;
+  animation: combo-pop .35s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.combo-badge strong { font-size: 1.5rem; line-height: 1; }
+.combo-badge span { font-size: .68rem; font-weight: 900; }
+.combo-badge i { position: absolute; right: 0; bottom: 0; height: 4px; background: #ffe176; transition: width .1s linear; }
+@keyframes combo-pop { from { transform: scale(.4) rotate(-10deg); } to { transform: scale(1) rotate(0); } }
+
+.settings-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }

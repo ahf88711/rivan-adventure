@@ -216,6 +216,49 @@ export class GameAudio {
     this.tone(1046.5, t + 0.36, 0.5, 0.05, "sine");
   }
 
+  /** صرير انزلاق على بقعة زيت. */
+  oil() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseBurst(t, 0.32, 0.06, "bandpass", 1700, 480);
+    this.tone(640, t, 0.26, 0.035, "sawtooth", 170);
+  }
+
+  pothole() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(96, t, 0.16, 0.07, "triangle", 42);
+    this.noiseBurst(t, 0.18, 0.08, "lowpass", 420, 110);
+  }
+
+  splash() {
+    if (!this.ready || !this.ctx) return;
+    this.noiseBurst(this.ctx.currentTime, 0.26, 0.06, "highpass", 900, 2200);
+  }
+
+  /** نغمة صاعدة، حدّتها تتبع مستوى الكومبو. */
+  comboUp(level: number) {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const base = 620 * 1.12 ** (Math.min(Math.max(level, 1), 5) - 1);
+    this.tone(base, t, 0.12, 0.045, "sine");
+    this.tone(base * 1.26, t + 0.06, 0.16, 0.04, "triangle");
+  }
+
+  warning() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(784, t, 0.13, 0.045, "square");
+    this.tone(523, t + 0.15, 0.18, 0.045, "square");
+  }
+
+  slowmo() {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseBurst(t, 0.38, 0.045, "lowpass", 1500, 220);
+    this.tone(440, t, 0.34, 0.03, "sine", 150);
+  }
+
   click() {
     if (!this.ready || !this.ctx) return;
     this.tone(660, this.ctx.currentTime, 0.06, 0.04, "sine");
