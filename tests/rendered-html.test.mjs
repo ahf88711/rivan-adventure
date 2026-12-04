@@ -14,6 +14,7 @@ test("ينشئ صفحة عربية ثابتة بمسارات GitHub Pages الص
   );
   assert.doesNotMatch(html, /rivan-adventure\/rivan-adventure/);
   assert.match(html, /https:\/\/ahf88711\.github\.io\/rivan-adventure\/og\.png/);
+  assert.match(html, /rel="apple-touch-icon"[^>]*href="[^"]*apple-touch-icon\.png"/);
   assert.doesNotMatch(html, /chatgpt\.site|openai\.com|signin-with-chatgpt/i);
 });
 
@@ -29,6 +30,8 @@ test("يحتوي البناء على ملفات اللعبة وPWA", async () =>
     access(new URL("../dist/sw.js", import.meta.url)),
     access(new URL("../dist/icon-192.png", import.meta.url)),
     access(new URL("../dist/icon-512.png", import.meta.url)),
+    access(new URL("../dist/apple-touch-icon.png", import.meta.url)),
+    access(new URL("../dist/favicon-32.png", import.meta.url)),
     access(new URL("../dist/og.png", import.meta.url)),
     access(new URL("../dist/fonts/arabic-800-normal.woff2", import.meta.url)),
   ]);

@@ -1,4 +1,4 @@
-const CACHE_NAME = "abu-alyaa-v3";
+const CACHE_NAME = "abu-alyaa-v4";
 const BASE_PATH = new URL(self.registration.scope).pathname;
 const APP_SHELL = [
   BASE_PATH,
@@ -6,6 +6,8 @@ const APP_SHELL = [
   `${BASE_PATH}manifest.webmanifest`,
   `${BASE_PATH}icon-192.png`,
   `${BASE_PATH}icon-512.png`,
+  `${BASE_PATH}apple-touch-icon.png`,
+  `${BASE_PATH}favicon-32.png`,
   `${BASE_PATH}fonts/arabic-600-normal.woff2`,
   `${BASE_PATH}fonts/arabic-800-normal.woff2`,
 ];
